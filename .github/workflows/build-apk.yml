@@ -460,3 +460,5 @@ jobs:
             build-fe-*/.final-apk-path
           if-no-files-found: warn
           retention-days: 3
+
+# Fork note: registers this workflow for pull request builds.
