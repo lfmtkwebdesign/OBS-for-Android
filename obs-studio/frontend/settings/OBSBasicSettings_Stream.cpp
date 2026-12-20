@@ -7,6 +7,7 @@
 #include <docks/YouTubeAppDock.hpp>
 #endif
 #include <oauth/OAuth.hpp>
+#include <oauth/RestreamOAuth.hpp>
 #ifdef YOUTUBE_ENABLED
 #include <utility/YoutubeApiWrappers.hpp>
 #endif
@@ -15,6 +16,11 @@
 
 #include <qt-wrappers.hpp>
 
+#include <QFormLayout>
+#include <QGroupBox>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
 #include <QUuid>
 
 static const QUuid &CustomServerUUID()
@@ -34,6 +40,7 @@ enum class ListOpt : int {
 	ShowAll = 1,
 	Custom,
 	WHIP,
+	Restream,
 };
 
 enum class Section : int {
@@ -50,6 +57,39 @@ inline bool OBSBasicSettings::IsWHIP() const
 {
 	return ui->service->currentData().toInt() == (int)ListOpt::WHIP;
 }
+
+bool OBSBasicSettings::IsRestreamService() const
+{
+	return ui->service->currentText().startsWith(QStringLiteral("Restream.io"));
+}
+
+bool OBSBasicSettings::IsRestreamPreset() const
+{
+	return ui->service->currentData().toInt() == (int)ListOpt::Restream;
+}
+
+struct RestreamServer {
+	const char *name;
+	const char *url;
+};
+
+static const RestreamServer kRestreamServers[] = {
+	{"Autodetect", "rtmp://live.restream.io/live"},
+	{"EU-West (London, GB)", "rtmp://london.restream.io/live"},
+	{"EU-West (Amsterdam, NL)", "rtmp://amsterdam.restream.io/live"},
+	{"EU-West (Paris, FR)", "rtmp://paris.restream.io/live"},
+	{"EU-Central (Frankfurt, DE)", "rtmp://frankfurt.restream.io/live"},
+	{"EU-South (Madrid, Spain)", "rtmp://madrid.restream.io/live"},
+	{"Turkey (Istanbul)", "rtmp://istanbul.restream.io/live"},
+	{"US-West (Seattle, WA)", "rtmp://seattle.restream.io/live"},
+	{"US-West (San Jose, CA)", "rtmp://sanjose.restream.io/live"},
+	{"US-Central (Dallas, TX)", "rtmp://dallas.restream.io/live"},
+	{"US-East (Chicago, IL)", "rtmp://chicago.restream.io/live"},
+	{"US-East (New York, NY)", "rtmp://newyork.restream.io/live"},
+	{"US-East (Washington, DC)", "rtmp://washington.restream.io/live"},
+	{"NA-East (Toronto, Canada)", "rtmp://toronto.restream.io/live"},
+	{"SA (Saint Paul, Brazil)", "rtmp://saopaulo.restream.io/live"},
+};
 
 void OBSBasicSettings::InitStreamPage()
 {
@@ -94,12 +134,16 @@ void OBSBasicSettings::InitStreamPage()
 		&OBSBasicSettings::UpdateMultitrackVideo);
 	connect(ui->multitrackVideoConfigOverrideEnable, &QCheckBox::toggled, this,
 		&OBSBasicSettings::UpdateMultitrackVideo);
+
+	InitRestreamUi();
 }
 
 void OBSBasicSettings::LoadStream1Settings()
 {
 	bool ignoreRecommended = config_get_bool(main->Config(), "Stream1", "IgnoreRecommended");
 	int whipSimulcastTotalLayers = config_get_int(main->Config(), "Stream1", "WHIPSimulcastTotalLayers");
+	bool restreamLoaded = false;
+	QString restreamServer;
 
 	obs_service_t *service_obj = main->GetService();
 	const char *type = obs_service_get_type(service_obj);
@@ -128,6 +172,11 @@ void OBSBasicSettings::LoadStream1Settings()
 		ui->service->setCurrentIndex(0);
 		lastServiceIdx = 0;
 		lastCustomServer = ui->customServer->text();
+
+		if (ui->customServer->text().contains(QStringLiteral("restream.io"), Qt::CaseInsensitive)) {
+			restreamLoaded = true;
+			restreamServer = ui->customServer->text();
+		}
 
 		bool use_auth = obs_data_get_bool(settings, "use_auth");
 		const char *username = obs_data_get_string(settings, "username");
@@ -236,6 +285,15 @@ void OBSBasicSettings::LoadStream1Settings()
 		ui->whipSimulcastGroupBox->hide();
 	}
 
+	if (restreamLoaded) {
+		int idx = ui->service->findText(QStringLiteral("Restream.io"));
+		if (idx != -1) {
+			ui->service->setCurrentIndex(idx);
+			int serverIdx = ui->server->findData(restreamServer);
+			ui->server->setCurrentIndex(serverIdx != -1 ? serverIdx : 0);
+		}
+	}
+
 	ServiceChanged(true);
 
 	UpdateKeyLink();
@@ -279,9 +337,10 @@ void OBSBasicSettings::SaveStream1Settings()
 {
 	bool customServer = IsCustomService();
 	bool whip = IsWHIP();
+	bool restreamPreset = IsRestreamPreset();
 	const char *service_id = "rtmp_common";
 
-	if (customServer) {
+	if (customServer || restreamPreset) {
 		service_id = "rtmp_custom";
 	} else if (whip) {
 		service_id = "whip_custom";
@@ -292,7 +351,10 @@ void OBSBasicSettings::SaveStream1Settings()
 
 	OBSDataAutoRelease settings = obs_data_create();
 
-	if (!customServer && !whip) {
+	if (restreamPreset) {
+		obs_data_set_string(settings, "server", QT_TO_UTF8(ui->server->currentData().toString()));
+		obs_data_set_bool(settings, "use_auth", false);
+	} else if (!customServer && !whip) {
 		obs_data_set_string(settings, "service", QT_TO_UTF8(ui->service->currentText()));
 		obs_data_set_string(settings, "protocol", QT_TO_UTF8(protocol));
 		if (ui->server->currentData() == CustomServerUUID()) {
@@ -357,7 +419,7 @@ void OBSBasicSettings::SaveStream1Settings()
 
 	auto oldMultitrackVideoSetting = config_get_bool(main->Config(), "Stream1", "EnableMultitrackVideo");
 
-	if (!IsCustomService()) {
+	if (!IsCustomService() && !restreamPreset) {
 		OBSDataAutoRelease settings = obs_data_create();
 		obs_data_set_string(settings, "service", QT_TO_UTF8(ui->service->currentText()));
 		OBSServiceAutoRelease temp_service =
@@ -396,7 +458,7 @@ void OBSBasicSettings::SaveStream1Settings()
 
 void OBSBasicSettings::UpdateMoreInfoLink()
 {
-	if (IsCustomService() || IsWHIP()) {
+	if (IsCustomService() || IsWHIP() || IsRestreamService()) {
 		ui->moreInfoButton->hide();
 		return;
 	}
@@ -426,15 +488,19 @@ void OBSBasicSettings::UpdateKeyLink()
 	QString customServer = ui->customServer->text().trimmed();
 	QString streamKeyLink;
 
-	OBSProperties props = obs_get_service_properties("rtmp_common");
-	obs_property_t *services = obs_properties_get(props, "service");
+	if (IsRestreamService()) {
+		streamKeyLink = QStringLiteral("https://restream.io/settings/streaming-setup?from=OBS");
+	} else {
+		OBSProperties props = obs_get_service_properties("rtmp_common");
+		obs_property_t *services = obs_properties_get(props, "service");
 
-	OBSDataAutoRelease settings = obs_data_create();
+		OBSDataAutoRelease settings = obs_data_create();
 
-	obs_data_set_string(settings, "service", QT_TO_UTF8(serviceName));
-	obs_property_modified(services, settings);
+		obs_data_set_string(settings, "service", QT_TO_UTF8(serviceName));
+		obs_property_modified(services, settings);
 
-	streamKeyLink = obs_data_get_string(settings, "stream_key_link");
+		streamKeyLink = obs_data_get_string(settings, "stream_key_link");
+	}
 
 	if (customServer.contains("fbcdn.net") && IsCustomService()) {
 		streamKeyLink = "https://www.facebook.com/live/producer?ref=OBS";
@@ -496,6 +562,10 @@ void OBSBasicSettings::LoadServices(bool showAll)
 
 	for (QString &name : names) {
 		ui->service->addItem(name);
+	}
+
+	if (ui->service->findText(QStringLiteral("Restream.io")) == -1) {
+		ui->service->addItem(QStringLiteral("Restream.io"), QVariant((int)ListOpt::Restream));
 	}
 
 	if (obs_is_output_protocol_registered("WHIP")) {
@@ -656,6 +726,12 @@ void OBSBasicSettings::ServiceChanged(bool resetFields)
 		UpdateMultitrackVideo();
 	}
 
+	if (IsRestreamService()) {
+		ui->streamStackWidget->setCurrentIndex((int)Section::StreamKey);
+	}
+
+	UpdateRestreamUi();
+
 	ui->useAuth->setVisible(custom);
 	ui->authUsernameLabel->setVisible(custom);
 	ui->authUsername->setVisible(custom);
@@ -693,6 +769,10 @@ void OBSBasicSettings::ServiceChanged(bool resetFields)
 
 QString OBSBasicSettings::FindProtocol()
 {
+	if (IsRestreamService()) {
+		return QStringLiteral("RTMP");
+	}
+
 	if (IsCustomService()) {
 		if (ui->customServer->text().isEmpty()) {
 			return QString("RTMP");
@@ -735,6 +815,14 @@ void OBSBasicSettings::UpdateServerList()
 	QString serviceName = ui->service->currentText();
 
 	lastService = serviceName;
+
+	if (IsRestreamPreset()) {
+		ui->server->clear();
+		for (const auto &entry : kRestreamServers) {
+			ui->server->addItem(QString::fromUtf8(entry.name), QString::fromUtf8(entry.url));
+		}
+		return;
+	}
 
 	OBSProperties props = obs_get_service_properties("rtmp_common");
 	obs_property_t *services = obs_properties_get(props, "service");
@@ -786,9 +874,10 @@ OBSService OBSBasicSettings::SpawnTempService()
 {
 	bool custom = IsCustomService();
 	bool whip = IsWHIP();
+	bool restream = IsRestreamPreset();
 	const char *service_id = "rtmp_common";
 
-	if (custom) {
+	if (custom || restream) {
 		service_id = "rtmp_custom";
 	} else if (whip) {
 		service_id = "whip_custom";
@@ -796,7 +885,9 @@ OBSService OBSBasicSettings::SpawnTempService()
 
 	OBSDataAutoRelease settings = obs_data_create();
 
-	if (!custom && !whip) {
+	if (restream) {
+		obs_data_set_string(settings, "server", QT_TO_UTF8(ui->server->currentData().toString()));
+	} else if (!custom && !whip) {
 		obs_data_set_string(settings, "service", QT_TO_UTF8(ui->service->currentText()));
 		obs_data_set_string(settings, "server", QT_TO_UTF8(ui->server->currentData().toString()));
 	} else {
@@ -1930,4 +2021,85 @@ void OBSBasicSettings::ResetEncoders(bool streamOnly)
 #ifdef __ANDROID__
 	UpdateAndroidHevcMain10Options();
 #endif
+}
+
+void OBSBasicSettings::InitRestreamUi()
+{
+	if (restreamGroup) {
+		return;
+	}
+
+	RestreamOAuth *oauth = RestreamOAuth::Get();
+
+	restreamGroup = new QGroupBox(QTStr("Basic.Settings.Stream.Restream.Group"), this);
+	auto *form = new QFormLayout(restreamGroup);
+
+	restreamClientId = new QLineEdit(oauth->clientId(), restreamGroup);
+	restreamClientSecret = new QLineEdit(oauth->clientSecret(), restreamGroup);
+	restreamClientSecret->setEchoMode(QLineEdit::Password);
+
+	auto *redirect = new QLabel(oauth->redirectUri(), restreamGroup);
+	redirect->setTextInteractionFlags(Qt::TextSelectableByMouse);
+
+	auto *connectButton = new QPushButton(QTStr("Basic.Settings.Stream.Restream.Connect"), restreamGroup);
+
+	auto *hint = new QLabel(QTStr("Basic.Settings.Stream.Restream.Hint"), restreamGroup);
+	hint->setWordWrap(true);
+
+	restreamStatus = new QLabel(restreamGroup);
+	restreamStatus->setWordWrap(true);
+
+	form->addRow(QTStr("Basic.Settings.Stream.Restream.ClientId"), restreamClientId);
+	form->addRow(QTStr("Basic.Settings.Stream.Restream.ClientSecret"), restreamClientSecret);
+	form->addRow(QTStr("Basic.Settings.Stream.Restream.RedirectUri"), redirect);
+	form->addRow(connectButton);
+	form->addRow(hint);
+	form->addRow(restreamStatus);
+
+	ui->streamkeyPageLayout->addWidget(restreamGroup);
+	restreamGroup->setVisible(false);
+
+	connect(connectButton, &QPushButton::clicked, this, &OBSBasicSettings::RestreamConnectClicked);
+	connect(oauth, &RestreamOAuth::streamKeyReady, this, &OBSBasicSettings::RestreamStreamKeyReady);
+	connect(oauth, &RestreamOAuth::failed, this, &OBSBasicSettings::RestreamFailed);
+	connect(oauth, &RestreamOAuth::status, this, &OBSBasicSettings::RestreamStatus);
+}
+
+void OBSBasicSettings::UpdateRestreamUi()
+{
+	if (restreamGroup) {
+		restreamGroup->setVisible(IsRestreamService());
+	}
+}
+
+void OBSBasicSettings::RestreamConnectClicked()
+{
+	RestreamOAuth *oauth = RestreamOAuth::Get();
+	oauth->setCredentials(restreamClientId->text().trimmed(), restreamClientSecret->text().trimmed());
+
+	restreamStatus->setText(QString());
+
+	if (oauth->hasRefreshToken()) {
+		oauth->requestStreamKey();
+	} else {
+		oauth->login(this);
+	}
+}
+
+void OBSBasicSettings::RestreamStreamKeyReady(const QString &key)
+{
+	ui->key->setText(key);
+	restreamStatus->setText(QTStr("Restream.Status.KeyReady"));
+	stream1Changed = true;
+	EnableApplyButton(true);
+}
+
+void OBSBasicSettings::RestreamFailed(const QString &message)
+{
+	restreamStatus->setText(message);
+}
+
+void OBSBasicSettings::RestreamStatus(const QString &message)
+{
+	restreamStatus->setText(message);
 }
