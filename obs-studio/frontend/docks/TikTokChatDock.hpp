@@ -18,6 +18,7 @@
 #pragma once
 
 #include <QString>
+#include <QTimer>
 #include <QWidget>
 
 QString TikTokChatUrl();
@@ -32,4 +33,9 @@ public:
 
 private slots:
 	void OpenChat();
+	void SyncOverlay();
+
+private:
+	QTimer timer;
+	bool overlayVisible = false;
 };

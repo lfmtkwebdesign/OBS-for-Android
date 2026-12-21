@@ -28,6 +28,7 @@
 #include <QVBoxLayout>
 
 #ifdef __ANDROID__
+#include <QApplication>
 #include <QJniObject>
 
 #include <utility/AndroidJniContext.hpp>
@@ -82,6 +83,12 @@ void OpenTikTokChatPanel(const QString &url)
 
 TikTokChatWidget::TikTokChatWidget(QWidget *parent) : QWidget(parent)
 {
+#ifdef __ANDROID__
+	setMinimumHeight(120);
+	timer.setInterval(300);
+	connect(&timer, &QTimer::timeout, this, &TikTokChatWidget::SyncOverlay);
+	timer.start();
+#else
 	auto *layout = new QVBoxLayout(this);
 
 	auto *row = new QHBoxLayout();
@@ -95,9 +102,47 @@ TikTokChatWidget::TikTokChatWidget(QWidget *parent) : QWidget(parent)
 	layout->addStretch(1);
 
 	connect(open, &QPushButton::clicked, this, &TikTokChatWidget::OpenChat);
+#endif
 }
 
 void TikTokChatWidget::OpenChat()
 {
 	OpenTikTokChatPanel(TikTokChatUrl());
+}
+
+void TikTokChatWidget::SyncOverlay()
+{
+#ifdef __ANDROID__
+	QWidget *top = window();
+	const bool wanted = isVisible() && top && top->isActiveWindow() &&
+			    !QApplication::activeModalWidget() && !QApplication::activePopupWidget();
+
+	QJniObject activity = obsAndroidActivity();
+	if (!activity.isValid()) {
+		return;
+	}
+
+	if (!wanted) {
+		if (overlayVisible) {
+			overlayVisible = false;
+			QJniObject::callStaticMethod<void>("com/obsproject/studio/ObsChatOverlay", "hide",
+							  "(Landroid/app/Activity;)V",
+							  activity.object<jobject>());
+		}
+		return;
+	}
+
+	if (!overlayVisible) {
+		overlayVisible = true;
+		QJniObject jurl = QJniObject::fromString(TikTokChatUrl());
+		QJniObject::callStaticMethod<void>("com/obsproject/studio/ObsChatOverlay", "show",
+						  "(Landroid/app/Activity;Ljava/lang/String;)V",
+						  activity.object<jobject>(), jurl.object<jstring>());
+	}
+
+	const QPoint pos = mapTo(top, QPoint(0, 0));
+	QJniObject::callStaticMethod<void>("com/obsproject/studio/ObsChatOverlay", "setBoundsLogical",
+					  "(Landroid/app/Activity;IIIIII)V", activity.object<jobject>(), pos.x(),
+					  pos.y(), width(), height(), top->width(), top->height());
+#endif
 }
