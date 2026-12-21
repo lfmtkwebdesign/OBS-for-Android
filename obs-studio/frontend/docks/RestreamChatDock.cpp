@@ -20,20 +20,20 @@
 #include <oauth/RestreamOAuth.hpp>
 #include <qt-wrappers.hpp>
 
+#include <QHBoxLayout>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QRandomGenerator>
 #include <QScrollBar>
+#include <QSslSocket>
 #include <QTextBrowser>
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QTime>
 #include <QUrlQuery>
 #include <QVBoxLayout>
-#include <QWebSocket>
-#include <QWebSocketProtocol>
 
 #include "moc_RestreamChatDock.cpp"
 
@@ -89,6 +89,15 @@ RestreamChatWidget::RestreamChatWidget(QWidget *parent) : QWidget(parent)
 	connect(oauth, &RestreamOAuth::failed, this, &RestreamChatWidget::OnAuthFailed);
 }
 
+RestreamChatWidget::~RestreamChatWidget()
+{
+	if (socket) {
+		socket->disconnect();
+		socket->abort();
+		socket = nullptr;
+	}
+}
+
 void RestreamChatWidget::SetStatus(const QString &text, bool error)
 {
 	statusLabel->setText(text);
@@ -141,22 +150,49 @@ void RestreamChatWidget::OnAccessToken(const QString &token)
 		return;
 	}
 
-	socket = new QWebSocket(QString(), QWebSocketProtocol::VersionLatest, this);
-
-	connect(socket, &QWebSocket::connected, this, &RestreamChatWidget::OnConnected);
-	connect(socket, &QWebSocket::disconnected, this, &RestreamChatWidget::OnDisconnected);
-	connect(socket, &QWebSocket::textMessageReceived, this, &RestreamChatWidget::OnTextMessage);
-	connect(socket, &QWebSocket::errorOccurred, this, [this](QAbstractSocket::SocketError) {
-		SetStatus(QTStr("Restream.Chat.Error").arg(socket ? socket->errorString() : QString()), true);
-		connectButton->setEnabled(true);
-	});
+	buffer.clear();
+	fragment.clear();
+	fragmentOpcode = 0;
+	upgraded = false;
 
 	QUrl url(QStringLiteral("wss://chat.api.restream.io/ws"));
 	QUrlQuery query;
 	query.addQueryItem("accessToken", token);
 	url.setQuery(query);
-	socket->open(url);
 
+	socket = new QSslSocket(this);
+
+	connect(socket, &QSslSocket::encrypted, this, [this, url]() { SendHandshake(url); });
+	connect(socket, &QSslSocket::readyRead, this, [this]() {
+		if (!socket) {
+			return;
+		}
+		buffer.append(socket->readAll());
+		if (upgraded) {
+			ProcessFrames();
+		} else {
+			CheckHandshake();
+		}
+	});
+	connect(socket, &QSslSocket::errorOccurred, this, [this](QAbstractSocket::SocketError) {
+		SetStatus(QTStr("Restream.Chat.Error").arg(socket ? socket->errorString() : QString()), true);
+		connectButton->setEnabled(true);
+	});
+	connect(socket, &QSslSocket::disconnected, this, [this]() {
+		SetStatus(QTStr("Restream.Chat.Disconnected"));
+		connectButton->setText(QTStr("Restream.Chat.Connect"));
+		connectButton->setEnabled(true);
+		connectionNames.clear();
+		sourceNames.clear();
+
+		QSslSocket *closed = socket;
+		socket = nullptr;
+		if (closed) {
+			closed->deleteLater();
+		}
+	});
+
+	socket->connectToHostEncrypted(url.host(), url.port(443));
 	connectButton->setText(QTStr("Restream.Chat.Disconnect"));
 }
 
@@ -167,43 +203,202 @@ void RestreamChatWidget::OnAuthFailed(const QString &message)
 	SetStatus(message, true);
 }
 
-void RestreamChatWidget::OnConnected()
-{
-	SetStatus(QTStr("Restream.Chat.Connected"));
-	connectButton->setText(QTStr("Restream.Chat.Disconnect"));
-	connectButton->setEnabled(true);
-}
-
-void RestreamChatWidget::OnDisconnected()
-{
-	SetStatus(QTStr("Restream.Chat.Disconnected"));
-	connectButton->setText(QTStr("Restream.Chat.Connect"));
-	connectButton->setEnabled(true);
-	connectionNames.clear();
-	sourceNames.clear();
-
-	if (socket) {
-		socket->deleteLater();
-		socket = nullptr;
-	}
-}
-
 void RestreamChatWidget::DisconnectChat()
 {
 	if (!socket) {
 		return;
 	}
 
-	QWebSocket *closing = socket;
+	QSslSocket *closing = socket;
 	socket = nullptr;
-	closing->close();
+	upgraded = false;
+	closing->disconnect();
+	closing->abort();
 	closing->deleteLater();
+
+	SetStatus(QTStr("Restream.Chat.Disconnected"));
+	connectButton->setText(QTStr("Restream.Chat.Connect"));
+	connectButton->setEnabled(true);
 }
 
-void RestreamChatWidget::OnTextMessage(const QString &message)
+void RestreamChatWidget::SendHandshake(const QUrl &url)
 {
-	QJsonObject action = QJsonDocument::fromJson(message.toUtf8()).object();
-	HandleAction(action);
+	if (!socket || upgraded) {
+		return;
+	}
+
+	handshakeKey.resize(16);
+	for (int i = 0; i < 16; i++) {
+		handshakeKey[i] = (char)(QRandomGenerator::global()->generate() & 0xFF);
+	}
+
+	QByteArray path = url.path(QUrl::FullyEncoded).toUtf8();
+	if (path.isEmpty()) {
+		path = "/";
+	}
+	if (!url.query().isEmpty()) {
+		path += "?" + url.query(QUrl::FullyEncoded).toUtf8();
+	}
+
+	QByteArray request;
+	request += "GET " + path + " HTTP/1.1\r\n";
+	request += "Host: " + url.host().toUtf8() + "\r\n";
+	request += "Upgrade: websocket\r\n";
+	request += "Connection: Upgrade\r\n";
+	request += "Sec-WebSocket-Key: " + handshakeKey.toBase64() + "\r\n";
+	request += "Sec-WebSocket-Version: 13\r\n";
+	request += "User-Agent: OBS-RestreamChat\r\n";
+	request += "\r\n";
+
+	socket->write(request);
+}
+
+void RestreamChatWidget::CheckHandshake()
+{
+	int headerEnd = buffer.indexOf("\r\n\r\n");
+	if (headerEnd < 0) {
+		if (buffer.size() > 32768) {
+			OnAuthFailed(QTStr("Restream.Chat.Error").arg(QStringLiteral("handshake")));
+			DisconnectChat();
+		}
+		return;
+	}
+
+	QByteArray header = buffer.left(headerEnd);
+	buffer.remove(0, headerEnd + 4);
+
+	QByteArray status = header.left(header.indexOf("\r\n"));
+	if (!status.contains(" 101")) {
+		OnAuthFailed(QTStr("Restream.Chat.Error").arg(QString::fromUtf8(status)));
+		DisconnectChat();
+		return;
+	}
+
+	upgraded = true;
+	SetStatus(QTStr("Restream.Chat.Connected"));
+	connectButton->setText(QTStr("Restream.Chat.Disconnect"));
+	connectButton->setEnabled(true);
+	ProcessFrames();
+}
+
+void RestreamChatWidget::ProcessFrames()
+{
+	for (;;) {
+		if (buffer.size() < 2) {
+			return;
+		}
+
+		quint8 first = (quint8)buffer.at(0);
+		quint8 second = (quint8)buffer.at(1);
+		bool fin = (first & 0x80) != 0;
+		quint8 opcode = first & 0x0F;
+		bool masked = (second & 0x80) != 0;
+		quint64 length = second & 0x7F;
+		int offset = 2;
+
+		if (length == 126) {
+			if (buffer.size() < 4) {
+				return;
+			}
+			length = ((quint8)buffer.at(2) << 8) | (quint8)buffer.at(3);
+			offset = 4;
+		} else if (length == 127) {
+			if (buffer.size() < 10) {
+				return;
+			}
+			length = 0;
+			for (int i = 0; i < 8; i++) {
+				length = (length << 8) | (quint8)buffer.at(2 + i);
+			}
+			offset = 10;
+		}
+
+		QByteArray mask;
+		if (masked) {
+			if (buffer.size() < offset + 4) {
+				return;
+			}
+			mask = buffer.mid(offset, 4);
+			offset += 4;
+		}
+
+		if ((quint64)buffer.size() < offset + length) {
+			return;
+		}
+
+		const int payloadLength = (int)length;
+		QByteArray payload = buffer.mid(offset, payloadLength);
+		buffer.remove(0, offset + payloadLength);
+
+		if (masked) {
+			for (int i = 0; i < payload.size(); i++) {
+				payload[i] = payload.at(i) ^ mask.at(i % 4);
+			}
+		}
+
+		if (opcode == 0x9) {
+			SendFrame(0xA, payload);
+			continue;
+		}
+		if (opcode == 0xA) {
+			continue;
+		}
+		if (opcode == 0x8) {
+			DisconnectChat();
+			return;
+		}
+		if (opcode == 0x1 || opcode == 0x2 || opcode == 0x0) {
+			if (opcode != 0x0) {
+				fragmentOpcode = opcode;
+				fragment.clear();
+			}
+			fragment += payload;
+			if (fin) {
+				QString text = QString::fromUtf8(fragment);
+				fragment.clear();
+				if (fragmentOpcode == 0x1) {
+					HandleAction(QJsonDocument::fromJson(text.toUtf8()).object());
+				}
+				fragmentOpcode = 0;
+			}
+		}
+	}
+}
+
+void RestreamChatWidget::SendFrame(quint8 opcode, const QByteArray &payload)
+{
+	if (!socket || !upgraded) {
+		return;
+	}
+
+	QByteArray frame;
+	frame.append((char)(0x80 | opcode));
+
+	const int length = payload.size();
+	if (length < 126) {
+		frame.append((char)(0x80 | length));
+	} else if (length <= 0xFFFF) {
+		frame.append((char)(0x80 | 126));
+		frame.append((char)((length >> 8) & 0xFF));
+		frame.append((char)(length & 0xFF));
+	} else {
+		frame.append((char)(0x80 | 127));
+		for (int i = 7; i >= 0; i--) {
+			frame.append((char)((quint64)length >> (i * 8)));
+		}
+	}
+
+	QByteArray mask(4, 0);
+	for (int i = 0; i < 4; i++) {
+		mask[i] = (char)(QRandomGenerator::global()->generate() & 0xFF);
+	}
+	frame.append(mask);
+
+	for (int i = 0; i < length; i++) {
+		frame.append(payload.at(i) ^ mask.at(i % 4));
+	}
+
+	socket->write(frame);
 }
 
 void RestreamChatWidget::HandleAction(const QJsonObject &action)

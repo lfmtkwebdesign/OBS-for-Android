@@ -17,28 +17,27 @@
 
 #pragma once
 
+#include <QByteArray>
 #include <QHash>
 #include <QWidget>
 
 class QLabel;
 class QJsonObject;
 class QPushButton;
+class QSslSocket;
 class QTextBrowser;
-class QWebSocket;
 
 class RestreamChatWidget : public QWidget {
 	Q_OBJECT
 
 public:
 	explicit RestreamChatWidget(QWidget *parent = nullptr);
+	~RestreamChatWidget() override;
 
 private slots:
 	void ToggleConnection();
 	void OnAccessToken(const QString &token);
 	void OnAuthFailed(const QString &message);
-	void OnConnected();
-	void OnDisconnected();
-	void OnTextMessage(const QString &message);
 
 private:
 	void SetStatus(const QString &text, bool error = false);
@@ -46,11 +45,21 @@ private:
 	void AppendSystem(const QString &text);
 	void HandleAction(const QJsonObject &action);
 	void DisconnectChat();
+	void SendHandshake(const QUrl &url);
+	void CheckHandshake();
+	void ProcessFrames();
+	void SendFrame(quint8 opcode, const QByteArray &payload);
 
 	QLabel *statusLabel = nullptr;
 	QPushButton *connectButton = nullptr;
 	QTextBrowser *chatLog = nullptr;
-	QWebSocket *socket = nullptr;
+	QSslSocket *socket = nullptr;
+
+	QByteArray buffer;
+	QByteArray fragment;
+	QByteArray handshakeKey;
+	quint8 fragmentOpcode = 0;
+	bool upgraded = false;
 
 	QHash<QString, QString> connectionNames;
 	QHash<int, QString> sourceNames;
