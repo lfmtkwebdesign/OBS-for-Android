@@ -20,6 +20,7 @@ import java.util.Map;
 public final class ObsWebOverlay {
     private static final Map<String, WebView> views = new HashMap<>();
     private static final Map<String, String> loadedUrls = new HashMap<>();
+    private static final Map<String, int[]> virtualSizes = new HashMap<>();
 
     private ObsWebOverlay() {}
 
@@ -57,6 +58,18 @@ public final class ObsWebOverlay {
         });
     }
 
+    public static void setVirtualSize(final Activity activity, final String id, final int width, final int height) {
+        if (activity == null || id == null)
+            return;
+
+        activity.runOnUiThread(() -> {
+            if (width > 0 && height > 0)
+                virtualSizes.put(id, new int[] {width, height});
+            else
+                virtualSizes.remove(id);
+        });
+    }
+
     public static void setBoundsLogical(final Activity activity, final String id, final int qx, final int qy,
                                         final int qw, final int qh, final int windowW, final int windowH) {
         if (activity == null || id == null)
@@ -74,10 +87,28 @@ public final class ObsWebOverlay {
             final float scaleX = windowW > 0 ? (float) cw / windowW : 1f;
             final float scaleY = windowH > 0 ? (float) ch / windowH : 1f;
 
-            final int x = Math.round(qx * scaleX);
-            final int y = Math.round(qy * scaleY);
-            final int w = Math.max(1, Math.round(qw * scaleX));
-            final int h = Math.max(1, Math.round(qh * scaleY));
+            final int dockX = Math.round(qx * scaleX);
+            final int dockY = Math.round(qy * scaleY);
+            final int dockW = Math.max(1, Math.round(qw * scaleX));
+            final int dockH = Math.max(1, Math.round(qh * scaleY));
+
+            final int[] virtual = virtualSizes.get(id);
+            int x = dockX;
+            int y = dockY;
+            int w = dockW;
+            int h = dockH;
+            float scale = 1f;
+
+            if (virtual != null) {
+                final float density = activity.getResources().getDisplayMetrics().density;
+                final int vw = Math.round(virtual[0] * density);
+                final int vh = Math.round(virtual[1] * density);
+                scale = Math.min((float) dockW / vw, (float) dockH / vh);
+                x = dockX + Math.round((dockW - vw * scale) / 2f);
+                y = dockY + Math.round((dockH - vh * scale) / 2f);
+                w = vw;
+                h = vh;
+            }
 
             ViewGroup.LayoutParams params = web.getLayoutParams();
             if (params instanceof FrameLayout.LayoutParams) {
@@ -88,6 +119,10 @@ public final class ObsWebOverlay {
                 lp.height = h;
                 web.setLayoutParams(lp);
             }
+            web.setPivotX(0);
+            web.setPivotY(0);
+            web.setScaleX(scale);
+            web.setScaleY(scale);
             web.setVisibility(View.VISIBLE);
         });
     }

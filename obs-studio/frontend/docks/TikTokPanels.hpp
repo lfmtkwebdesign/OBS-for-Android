@@ -33,7 +33,7 @@ class WebPanelWidget : public QWidget {
 
 public:
 	WebPanelWidget(const char *overlayId, const char *configKey, const char *defaultUrl,
-		       QWidget *parent = nullptr);
+		       int virtualWidth = 0, int virtualHeight = 0, QWidget *parent = nullptr);
 
 private slots:
 	void OpenExternally();
@@ -46,5 +46,7 @@ private:
 	QString overlayId;
 	QString configKey;
 	QString defaultUrl;
+	int virtualWidth;
+	int virtualHeight;
 	bool overlayVisible = false;
 };

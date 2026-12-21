@@ -40,7 +40,7 @@
 #include "moc_TikTokPanels.cpp"
 
 static const char *kTikTokChatUrl = "https://livecenter.tiktok.com/common_live_chat?apply_mode=11";
-static const char *kTikTokLiveCenterUrl = "https://livecenter.tiktok.com/";
+static const char *kTikTokLiveCenterUrl = "https://livecenter.tiktok.com/realtime";
 
 const char *DefaultTikTokChatUrl()
 {
@@ -56,6 +56,9 @@ QString TikTokPanelUrl(const char *key)
 {
 	const char *url = config_get_string(App()->GetUserConfig(), "TikTok", key);
 	if (url && *url) {
+		if (strcmp(key, "LiveCenterUrl") == 0 && strcmp(url, "https://livecenter.tiktok.com/") == 0) {
+			return QString::fromUtf8(kTikTokLiveCenterUrl);
+		}
 		return QString::fromUtf8(url);
 	}
 	return QString::fromUtf8(strcmp(key, "LiveCenterUrl") == 0 ? kTikTokLiveCenterUrl : kTikTokChatUrl);
@@ -97,11 +100,13 @@ void OpenTikTokChatPanel(const QString &url)
 }
 
 WebPanelWidget::WebPanelWidget(const char *overlayId_, const char *configKey_, const char *defaultUrl_,
-			       QWidget *parent)
+			       int virtualWidth_, int virtualHeight_, QWidget *parent)
 	: QWidget(parent),
 	  overlayId(QString::fromUtf8(overlayId_)),
 	  configKey(QString::fromUtf8(configKey_)),
-	  defaultUrl(QString::fromUtf8(defaultUrl_))
+	  defaultUrl(QString::fromUtf8(defaultUrl_)),
+	  virtualWidth(virtualWidth_),
+	  virtualHeight(virtualHeight_)
 {
 #ifdef __ANDROID__
 	setMinimumHeight(120);
@@ -165,6 +170,11 @@ void WebPanelWidget::SyncOverlay()
 					  "(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;)V",
 					  activity.object<jobject>(), jid.object<jstring>(),
 					  jurl.object<jstring>());
+
+	QJniObject::callStaticMethod<void>("com/obsproject/studio/ObsWebOverlay", "setVirtualSize",
+					  "(Landroid/app/Activity;Ljava/lang/String;II)V",
+					  activity.object<jobject>(), jid.object<jstring>(), virtualWidth,
+					  virtualHeight);
 
 	const QPoint pos = mapTo(top, QPoint(0, 0));
 	QJniObject::callStaticMethod<void>("com/obsproject/studio/ObsWebOverlay", "setBoundsLogical",

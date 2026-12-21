@@ -447,7 +447,7 @@ OBSBasic::OBSBasic(QWidget *parent) : OBSMainWindow(parent), undo_s(ui), ui(new 
 	tiktokChatDock->setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable);
 #endif
 	tiktokChatDock->setWindowTitle(QTStr("TikTokChat.Title"));
-	tiktokChatDock->setWidget(new WebPanelWidget("tiktok-chat", "ChatUrl", DefaultTikTokChatUrl(),
+	tiktokChatDock->setWidget(new WebPanelWidget("tiktok-chat", "ChatUrl", DefaultTikTokChatUrl(), 0, 0,
 						    tiktokChatDock));
 	addDockWidget(Qt::BottomDockWidgetArea, tiktokChatDock);
 
@@ -458,7 +458,7 @@ OBSBasic::OBSBasic(QWidget *parent) : OBSMainWindow(parent), undo_s(ui), ui(new 
 #endif
 	liveCenterDock->setWindowTitle(QTStr("LiveCenter.Title"));
 	liveCenterDock->setWidget(new WebPanelWidget("tiktok-livecenter", "LiveCenterUrl",
-						    DefaultTikTokLiveCenterUrl(), liveCenterDock));
+						    DefaultTikTokLiveCenterUrl(), 600, 1069, liveCenterDock));
 	addDockWidget(Qt::BottomDockWidgetArea, liveCenterDock);
 	tabifyDockWidget(tiktokChatDock, liveCenterDock);
 
