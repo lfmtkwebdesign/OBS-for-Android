@@ -6,7 +6,6 @@
 package com.obsproject.studio;
 
 import android.app.Activity;
-import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
@@ -61,21 +60,15 @@ public final class ObsChatOverlay {
             if (web == null)
                 return;
 
-            final int[] surface = surfaceRect(activity);
-            final View decor = activity.getWindow().getDecorView();
-            final int sx = surface != null ? surface[0] : 0;
-            final int sy = surface != null ? surface[1] : 0;
-            final int sw = surface != null ? surface[2] : decor.getWidth();
-            final int sh = surface != null ? surface[3] : decor.getHeight();
+            final View content = activity.findViewById(android.R.id.content);
+            final int cw = content.getWidth();
+            final int ch = content.getHeight();
 
-            final int[] content = new int[2];
-            activity.findViewById(android.R.id.content).getLocationOnScreen(content);
+            final float scaleX = windowW > 0 ? (float) cw / windowW : 1f;
+            final float scaleY = windowH > 0 ? (float) ch / windowH : 1f;
 
-            final float scaleX = windowW > 0 ? (float) sw / windowW : 1f;
-            final float scaleY = windowH > 0 ? (float) sh / windowH : 1f;
-
-            final int x = sx - content[0] + Math.round(qx * scaleX);
-            final int y = sy - content[1] + Math.round(qy * scaleY);
+            final int x = Math.round(qx * scaleX);
+            final int y = Math.round(qy * scaleY);
             final int w = Math.max(1, Math.round(qw * scaleX));
             final int h = Math.max(1, Math.round(qh * scaleY));
 
@@ -102,33 +95,4 @@ public final class ObsChatOverlay {
         });
     }
 
-    private static int[] surfaceRect(Activity activity) {
-        View surface = findLargestSurface(activity.getWindow().getDecorView());
-        if (surface == null)
-            return null;
-
-        int[] location = new int[2];
-        surface.getLocationOnScreen(location);
-        return new int[] {location[0], location[1], surface.getWidth(), surface.getHeight()};
-    }
-
-    private static View findLargestSurface(View view) {
-        View best = view instanceof SurfaceView ? view : null;
-        long bestArea = best != null ? (long) best.getWidth() * best.getHeight() : -1;
-
-        if (view instanceof ViewGroup) {
-            ViewGroup group = (ViewGroup) view;
-            for (int i = 0; i < group.getChildCount(); i++) {
-                View found = findLargestSurface(group.getChildAt(i));
-                if (found == null)
-                    continue;
-                long area = (long) found.getWidth() * found.getHeight();
-                if (area > bestArea) {
-                    best = found;
-                    bestArea = area;
-                }
-            }
-        }
-        return best;
-    }
 }
