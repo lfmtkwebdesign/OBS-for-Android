@@ -116,13 +116,15 @@ void OpenTikTokChatPanel(const QString &url)
 }
 
 WebPanelWidget::WebPanelWidget(const char *overlayId_, const char *configKey_, const char *defaultUrl_,
-			       int virtualWidth_, int virtualHeight_, QWidget *parent)
+			       int virtualWidth_, int virtualHeight_, bool hideWhenLoggedIn_,
+			       QWidget *parent)
 	: QWidget(parent),
 	  overlayId(QString::fromUtf8(overlayId_)),
 	  configKey(QString::fromUtf8(configKey_)),
 	  defaultUrl(QString::fromUtf8(defaultUrl_)),
 	  virtualWidth(virtualWidth_),
-	  virtualHeight(virtualHeight_)
+	  virtualHeight(virtualHeight_),
+	  hideWhenLoggedIn(hideWhenLoggedIn_)
 {
 #ifdef __ANDROID__
 	setMinimumHeight(120);
@@ -199,8 +201,22 @@ void WebPanelWidget::SyncOverlay()
 					  "(Landroid/app/Activity;Ljava/lang/String;IIIIII)V",
 					  activity.object<jobject>(), jid.object<jstring>(), pos.x(), pos.y(),
 					  width(), height(), top->width(), top->height());
+	if (hideWhenLoggedIn) {
+		const bool loggedIn = QJniObject::callStaticMethod<jboolean>(
+			"com/obsproject/studio/ObsWebOverlay", "isLoggedIn", "()Z") != 0;
+		QJniObject::callStaticMethod<void>(
+			"com/obsproject/studio/ObsWebOverlay", "setVisible",
+			"(Landroid/app/Activity;Ljava/lang/String;Z)V", activity.object<jobject>(),
+			jid.object<jstring>(), pageForced || !loggedIn);
+	}
+
 	overlayVisible = true;
 #endif
+}
+
+void WebPanelWidget::SetPageForcedVisible(bool forced)
+{
+	pageForced = forced;
 }
 
 void WebPanelWidget::RequestPageText()
@@ -303,6 +319,15 @@ void LiveMetricsWidget::BuildTiles()
 		grid->addWidget(tile, index / 3, index % 3);
 		index++;
 	}
+
+	auto *pageButton = new QPushButton(QTStr("LiveMetrics.Page"), this);
+	pageButton->setCheckable(true);
+	connect(pageButton, &QPushButton::toggled, this, [this](bool checked) {
+		if (panel) {
+			panel->SetPageForcedVisible(checked);
+		}
+	});
+	grid->addWidget(pageButton, index / 3, index % 3);
 }
 
 void LiveMetricsWidget::SetValue(Metric &metric, const QString &text)

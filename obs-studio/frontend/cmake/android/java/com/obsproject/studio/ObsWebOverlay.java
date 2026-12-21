@@ -80,7 +80,7 @@ public final class ObsWebOverlay {
             dismissedId = null;
     }
 
-    private static boolean isLoggedIn() {
+    public static boolean isLoggedIn() {
         CookieManager cookies = CookieManager.getInstance();
         for (String site : new String[] {"https://www.tiktok.com", "https://livecenter.tiktok.com"}) {
             String cookie = cookies.getCookie(site);
@@ -196,6 +196,17 @@ public final class ObsWebOverlay {
     public static String latestText(final String id) {
         String value = latestText.get(id);
         return value != null ? value : "";
+    }
+
+    public static void setVisible(final Activity activity, final String id, final boolean visible) {
+        if (activity == null || id == null)
+            return;
+
+        activity.runOnUiThread(() -> {
+            WebView web = views.get(id);
+            if (web != null)
+                web.setVisibility(visible ? View.VISIBLE : View.INVISIBLE);
+        });
     }
 
     public static void hide(final Activity activity, final String id) {

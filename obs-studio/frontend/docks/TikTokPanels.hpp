@@ -37,10 +37,12 @@ class WebPanelWidget : public QWidget {
 
 public:
 	WebPanelWidget(const char *overlayId, const char *configKey, const char *defaultUrl,
-		       int virtualWidth = 0, int virtualHeight = 0, QWidget *parent = nullptr);
+		       int virtualWidth = 0, int virtualHeight = 0, bool hideWhenLoggedIn = false,
+		       QWidget *parent = nullptr);
 
 	void RequestPageText();
 	QString PageText() const;
+	void SetPageForcedVisible(bool forced);
 
 private slots:
 	void OpenExternally();
@@ -55,6 +57,8 @@ private:
 	QString defaultUrl;
 	int virtualWidth;
 	int virtualHeight;
+	bool hideWhenLoggedIn;
+	bool pageForced = false;
 	bool overlayVisible = false;
 };
 
