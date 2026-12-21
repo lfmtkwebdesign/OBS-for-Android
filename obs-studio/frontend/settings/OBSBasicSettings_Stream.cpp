@@ -7,7 +7,7 @@
 #include <docks/YouTubeAppDock.hpp>
 #endif
 #include <oauth/OAuth.hpp>
-#include <docks/TikTokChatDock.hpp>
+#include <docks/TikTokPanels.hpp>
 #ifdef YOUTUBE_ENABLED
 #include <utility/YoutubeApiWrappers.hpp>
 #endif
@@ -2030,12 +2030,14 @@ void OBSBasicSettings::InitTikTokUi()
 	tiktokGroup = new QGroupBox(QTStr("Basic.Settings.Stream.TikTok.Group"), this);
 	auto *form = new QFormLayout(tiktokGroup);
 
-	tiktokUrl = new QLineEdit(TikTokChatUrl(), tiktokGroup);
+	tiktokUrl = new QLineEdit(TikTokPanelUrl("ChatUrl"), tiktokGroup);
+	tiktokLiveUrl = new QLineEdit(TikTokPanelUrl("LiveCenterUrl"), tiktokGroup);
 	auto *openButton = new QPushButton(QTStr("Basic.Settings.Stream.TikTok.Open"), tiktokGroup);
 	auto *hint = new QLabel(QTStr("Basic.Settings.Stream.TikTok.Hint"), tiktokGroup);
 	hint->setWordWrap(true);
 
 	form->addRow(QTStr("Basic.Settings.Stream.TikTok.Url"), tiktokUrl);
+	form->addRow(QTStr("Basic.Settings.Stream.TikTok.LiveCenterUrl"), tiktokLiveUrl);
 	form->addRow(openButton);
 	form->addRow(hint);
 
@@ -2043,12 +2045,14 @@ void OBSBasicSettings::InitTikTokUi()
 
 	connect(openButton, &QPushButton::clicked, this, &OBSBasicSettings::TikTokOpenChatClicked);
 	connect(tiktokUrl, &QLineEdit::editingFinished, this,
-		[this]() { SetTikTokChatUrl(tiktokUrl->text().trimmed()); });
+		[this]() { SetTikTokPanelUrl("ChatUrl", tiktokUrl->text().trimmed()); });
+	connect(tiktokLiveUrl, &QLineEdit::editingFinished, this,
+		[this]() { SetTikTokPanelUrl("LiveCenterUrl", tiktokLiveUrl->text().trimmed()); });
 }
 
 void OBSBasicSettings::TikTokOpenChatClicked()
 {
 	QString url = tiktokUrl->text().trimmed();
-	SetTikTokChatUrl(url);
-	OpenTikTokChatPanel(url.isEmpty() ? TikTokChatUrl() : url);
+	SetTikTokPanelUrl("ChatUrl", url);
+	OpenTikTokChatPanel(url.isEmpty() ? TikTokPanelUrl("ChatUrl") : url);
 }

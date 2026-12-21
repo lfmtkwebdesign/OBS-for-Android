@@ -21,21 +21,30 @@
 #include <QTimer>
 #include <QWidget>
 
-QString TikTokChatUrl();
-void SetTikTokChatUrl(const QString &url);
+const char *DefaultTikTokChatUrl();
+const char *DefaultTikTokLiveCenterUrl();
+
+QString TikTokPanelUrl(const char *key);
+void SetTikTokPanelUrl(const char *key, const QString &url);
 void OpenTikTokChatPanel(const QString &url);
 
-class TikTokChatWidget : public QWidget {
+class WebPanelWidget : public QWidget {
 	Q_OBJECT
 
 public:
-	explicit TikTokChatWidget(QWidget *parent = nullptr);
+	WebPanelWidget(const char *overlayId, const char *configKey, const char *defaultUrl,
+		       QWidget *parent = nullptr);
 
 private slots:
-	void OpenChat();
+	void OpenExternally();
 	void SyncOverlay();
 
 private:
+	QString currentUrl() const;
+
 	QTimer timer;
+	QString overlayId;
+	QString configKey;
+	QString defaultUrl;
 	bool overlayVisible = false;
 };

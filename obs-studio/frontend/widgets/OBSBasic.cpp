@@ -53,7 +53,7 @@
 #ifdef YOUTUBE_ENABLED
 #include <docks/YouTubeAppDock.hpp>
 #endif
-#include <docks/TikTokChatDock.hpp>
+#include <docks/TikTokPanels.hpp>
 #include <dialogs/NameDialog.hpp>
 #include <dialogs/OBSAbout.hpp>
 #include <dialogs/OBSBasicAdvAudio.hpp>
@@ -447,9 +447,24 @@ OBSBasic::OBSBasic(QWidget *parent) : OBSMainWindow(parent), undo_s(ui), ui(new 
 	tiktokChatDock->setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable);
 #endif
 	tiktokChatDock->setWindowTitle(QTStr("TikTokChat.Title"));
-	tiktokChatDock->setWidget(new TikTokChatWidget(tiktokChatDock));
+	tiktokChatDock->setWidget(new WebPanelWidget("tiktok-chat", "ChatUrl", DefaultTikTokChatUrl(),
+						    tiktokChatDock));
 	addDockWidget(Qt::BottomDockWidgetArea, tiktokChatDock);
+
+	liveCenterDock = new OBSDock();
+	liveCenterDock->setObjectName(QStringLiteral("tiktokLiveCenterDock"));
+#ifdef __ANDROID__
+	liveCenterDock->setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable);
+#endif
+	liveCenterDock->setWindowTitle(QTStr("LiveCenter.Title"));
+	liveCenterDock->setWidget(new WebPanelWidget("tiktok-livecenter", "LiveCenterUrl",
+						    DefaultTikTokLiveCenterUrl(), liveCenterDock));
+	addDockWidget(Qt::BottomDockWidgetArea, liveCenterDock);
+	tabifyDockWidget(tiktokChatDock, liveCenterDock);
+
+	tiktokChatDock->raise();
 	tiktokChatDock->setVisible(false);
+	liveCenterDock->setVisible(false);
 
 	copyActionsDynamicProperties();
 
@@ -611,6 +626,7 @@ OBSBasic::OBSBasic(QWidget *parent) : OBSMainWindow(parent), undo_s(ui), ui(new 
 	SETUP_DOCK(ui->transitionsDock);
 	SETUP_DOCK(controlsDock);
 	SETUP_DOCK(tiktokChatDock);
+	SETUP_DOCK(liveCenterDock);
 #ifdef __ANDROID__
 	/* Keep statsDock hidden on Android so opening Stats from the Docks menu
 	 * never auto-embeds it into the narrow main-window dock strip. Instead,

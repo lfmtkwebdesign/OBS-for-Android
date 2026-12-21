@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * Embeds a WebView over a rectangle of the Qt surface, so the official TikTok
- * chat can live inside an OBS dock instead of a separate dialog.
+ * Embeds WebViews over rectangles of the Qt surface, so web pages (TikTok chat,
+ * Live Center) can live inside OBS docks instead of separate dialogs.
  */
 package com.obsproject.studio;
 
@@ -14,17 +14,21 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
-public final class ObsChatOverlay {
-    private static WebView web;
-    private static String loadedUrl;
+import java.util.HashMap;
+import java.util.Map;
 
-    private ObsChatOverlay() {}
+public final class ObsWebOverlay {
+    private static final Map<String, WebView> views = new HashMap<>();
+    private static final Map<String, String> loadedUrls = new HashMap<>();
 
-    public static void show(final Activity activity, final String url) {
-        if (activity == null || url == null)
+    private ObsWebOverlay() {}
+
+    public static void show(final Activity activity, final String id, final String url) {
+        if (activity == null || id == null || url == null)
             return;
 
         activity.runOnUiThread(() -> {
+            WebView web = views.get(id);
             if (web == null) {
                 web = new WebView(activity);
                 WebSettings settings = web.getSettings();
@@ -42,21 +46,24 @@ public final class ObsChatOverlay {
                 web.setBackgroundColor(0xFF14141E);
                 web.setWebViewClient(new WebViewClient());
                 activity.addContentView(web, new FrameLayout.LayoutParams(1, 1));
+                views.put(id, web);
             }
-            if (!url.equals(loadedUrl)) {
-                loadedUrl = url;
+
+            if (!url.equals(loadedUrls.get(id))) {
+                loadedUrls.put(id, url);
                 web.loadUrl(url);
             }
             web.setVisibility(View.VISIBLE);
         });
     }
 
-    public static void setBoundsLogical(final Activity activity, final int qx, final int qy, final int qw,
-                                        final int qh, final int windowW, final int windowH) {
-        if (activity == null)
+    public static void setBoundsLogical(final Activity activity, final String id, final int qx, final int qy,
+                                        final int qw, final int qh, final int windowW, final int windowH) {
+        if (activity == null || id == null)
             return;
 
         activity.runOnUiThread(() -> {
+            final WebView web = views.get(id);
             if (web == null)
                 return;
 
@@ -85,14 +92,14 @@ public final class ObsChatOverlay {
         });
     }
 
-    public static void hide(final Activity activity) {
-        if (activity == null)
+    public static void hide(final Activity activity, final String id) {
+        if (activity == null || id == null)
             return;
 
         activity.runOnUiThread(() -> {
+            WebView web = views.get(id);
             if (web != null)
                 web.setVisibility(View.GONE);
         });
     }
-
 }

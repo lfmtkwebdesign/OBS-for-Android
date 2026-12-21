@@ -105,6 +105,7 @@ private:
 	QPointer<QLabel> simpleOutRecWarning;
 	QPointer<QGroupBox> tiktokGroup;
 	QPointer<QLineEdit> tiktokUrl;
+	QPointer<QLineEdit> tiktokLiveUrl;
 #ifdef __ANDROID__
 	QPointer<QLabel> simpleOutRecRateInfo;
 	bool appearancePageInitialized = false;

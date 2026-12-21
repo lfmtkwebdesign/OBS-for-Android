@@ -15,12 +15,13 @@
     along with this program.  If not, see <http://www.gnu.org/licenses/>.
 ******************************************************************************/
 
-#include "TikTokChatDock.hpp"
+#include "TikTokPanels.hpp"
 
 #include <OBSApp.hpp>
 #include <qt-wrappers.hpp>
 
 #include <QDesktopServices>
+#include <cstring>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
@@ -36,24 +37,38 @@
 
 #include <util/config-file.h>
 
-#include "moc_TikTokChatDock.cpp"
+#include "moc_TikTokPanels.cpp"
 
-static const char *kDefaultTikTokChatUrl = "https://livecenter.tiktok.com/common_live_chat?apply_mode=11";
+static const char *kTikTokChatUrl = "https://livecenter.tiktok.com/common_live_chat?apply_mode=11";
+static const char *kTikTokLiveCenterUrl = "https://livecenter.tiktok.com/";
 
-QString TikTokChatUrl()
+const char *DefaultTikTokChatUrl()
 {
-	const char *url = config_get_string(App()->GetUserConfig(), "TikTok", "ChatUrl");
-	return url && *url ? QString::fromUtf8(url) : QString::fromUtf8(kDefaultTikTokChatUrl);
+	return kTikTokChatUrl;
 }
 
-void SetTikTokChatUrl(const QString &url)
+const char *DefaultTikTokLiveCenterUrl()
+{
+	return kTikTokLiveCenterUrl;
+}
+
+QString TikTokPanelUrl(const char *key)
+{
+	const char *url = config_get_string(App()->GetUserConfig(), "TikTok", key);
+	if (url && *url) {
+		return QString::fromUtf8(url);
+	}
+	return QString::fromUtf8(strcmp(key, "LiveCenterUrl") == 0 ? kTikTokLiveCenterUrl : kTikTokChatUrl);
+}
+
+void SetTikTokPanelUrl(const char *key, const QString &url)
 {
 	if (url.isEmpty()) {
 		return;
 	}
 
 	config_t *config = App()->GetUserConfig();
-	config_set_string(config, "TikTok", "ChatUrl", url.toUtf8().constData());
+	config_set_string(config, "TikTok", key, url.toUtf8().constData());
 	config_save_safe(config, "tmp", nullptr);
 }
 
@@ -81,12 +96,17 @@ void OpenTikTokChatPanel(const QString &url)
 #endif
 }
 
-TikTokChatWidget::TikTokChatWidget(QWidget *parent) : QWidget(parent)
+WebPanelWidget::WebPanelWidget(const char *overlayId_, const char *configKey_, const char *defaultUrl_,
+			       QWidget *parent)
+	: QWidget(parent),
+	  overlayId(QString::fromUtf8(overlayId_)),
+	  configKey(QString::fromUtf8(configKey_)),
+	  defaultUrl(QString::fromUtf8(defaultUrl_))
 {
 #ifdef __ANDROID__
 	setMinimumHeight(120);
 	timer.setInterval(300);
-	connect(&timer, &QTimer::timeout, this, &TikTokChatWidget::SyncOverlay);
+	connect(&timer, &QTimer::timeout, this, &WebPanelWidget::SyncOverlay);
 	timer.start();
 #else
 	auto *layout = new QVBoxLayout(this);
@@ -101,16 +121,22 @@ TikTokChatWidget::TikTokChatWidget(QWidget *parent) : QWidget(parent)
 	layout->addLayout(row);
 	layout->addStretch(1);
 
-	connect(open, &QPushButton::clicked, this, &TikTokChatWidget::OpenChat);
+	connect(open, &QPushButton::clicked, this, &WebPanelWidget::OpenExternally);
 #endif
 }
 
-void TikTokChatWidget::OpenChat()
+QString WebPanelWidget::currentUrl() const
 {
-	OpenTikTokChatPanel(TikTokChatUrl());
+	const char *url = config_get_string(App()->GetUserConfig(), "TikTok", configKey.toUtf8().constData());
+	return url && *url ? QString::fromUtf8(url) : defaultUrl;
 }
 
-void TikTokChatWidget::SyncOverlay()
+void WebPanelWidget::OpenExternally()
+{
+	OpenTikTokChatPanel(currentUrl());
+}
+
+void WebPanelWidget::SyncOverlay()
 {
 #ifdef __ANDROID__
 	QWidget *top = window();
@@ -122,27 +148,29 @@ void TikTokChatWidget::SyncOverlay()
 		return;
 	}
 
+	QJniObject jid = QJniObject::fromString(overlayId);
+
 	if (!wanted) {
 		if (overlayVisible) {
 			overlayVisible = false;
-			QJniObject::callStaticMethod<void>("com/obsproject/studio/ObsChatOverlay", "hide",
-							  "(Landroid/app/Activity;)V",
-							  activity.object<jobject>());
+			QJniObject::callStaticMethod<void>("com/obsproject/studio/ObsWebOverlay", "hide",
+							  "(Landroid/app/Activity;Ljava/lang/String;)V",
+							  activity.object<jobject>(), jid.object<jstring>());
 		}
 		return;
 	}
 
-	if (!overlayVisible) {
-		overlayVisible = true;
-		QJniObject jurl = QJniObject::fromString(TikTokChatUrl());
-		QJniObject::callStaticMethod<void>("com/obsproject/studio/ObsChatOverlay", "show",
-						  "(Landroid/app/Activity;Ljava/lang/String;)V",
-						  activity.object<jobject>(), jurl.object<jstring>());
-	}
+	QJniObject jurl = QJniObject::fromString(currentUrl());
+	QJniObject::callStaticMethod<void>("com/obsproject/studio/ObsWebOverlay", "show",
+					  "(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;)V",
+					  activity.object<jobject>(), jid.object<jstring>(),
+					  jurl.object<jstring>());
 
 	const QPoint pos = mapTo(top, QPoint(0, 0));
-	QJniObject::callStaticMethod<void>("com/obsproject/studio/ObsChatOverlay", "setBoundsLogical",
-					  "(Landroid/app/Activity;IIIIII)V", activity.object<jobject>(), pos.x(),
-					  pos.y(), width(), height(), top->width(), top->height());
+	QJniObject::callStaticMethod<void>("com/obsproject/studio/ObsWebOverlay", "setBoundsLogical",
+					  "(Landroid/app/Activity;Ljava/lang/String;IIIIII)V",
+					  activity.object<jobject>(), jid.object<jstring>(), pos.x(), pos.y(),
+					  width(), height(), top->width(), top->height());
+	overlayVisible = true;
 #endif
 }
