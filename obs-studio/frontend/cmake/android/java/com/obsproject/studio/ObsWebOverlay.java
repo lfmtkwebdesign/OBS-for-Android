@@ -75,6 +75,10 @@ public final class ObsWebOverlay {
         });
     }
 
+    public static boolean isDismissed(final String id) {
+        return id != null && id.equals(dismissedId);
+    }
+
     public static void clearDismissed(final String id) {
         if (id != null && id.equals(dismissedId))
             dismissedId = null;

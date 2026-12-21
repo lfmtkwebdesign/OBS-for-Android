@@ -57,7 +57,20 @@ private:
 	int virtualWidth;
 	int virtualHeight;
 	bool hideWhenLoggedIn;
+
+	QString appliedUrl;
 	bool overlayVisible = false;
+	bool appliedValid = false;
+	bool appliedLoggedIn = false;
+	bool appliedDismissed = false;
+	bool appliedPageVisible = false;
+	bool appliedVisibilityValid = false;
+	int appliedX = 0;
+	int appliedY = 0;
+	int appliedW = 0;
+	int appliedH = 0;
+	int appliedWindowW = 0;
+	int appliedWindowH = 0;
 };
 
 class LiveMetricsWidget : public QWidget {

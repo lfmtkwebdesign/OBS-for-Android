@@ -176,6 +176,9 @@ void WebPanelWidget::SyncOverlay()
 	if (!wanted) {
 		if (overlayVisible) {
 			overlayVisible = false;
+			appliedValid = false;
+			appliedVisibilityValid = false;
+			appliedUrl.clear();
 			QJniObject::callStaticMethod<void>("com/obsproject/studio/ObsWebOverlay", "hide",
 							  "(Landroid/app/Activity;Ljava/lang/String;)V",
 							  activity.object<jobject>(), jid.object<jstring>());
@@ -185,32 +188,60 @@ void WebPanelWidget::SyncOverlay()
 		return;
 	}
 
-	QJniObject jurl = QJniObject::fromString(currentUrl());
-	QJniObject::callStaticMethod<void>("com/obsproject/studio/ObsWebOverlay", "show",
-					  "(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;)V",
-					  activity.object<jobject>(), jid.object<jstring>(),
-					  jurl.object<jstring>());
-
-	QJniObject::callStaticMethod<void>("com/obsproject/studio/ObsWebOverlay", "setVirtualSize",
-					  "(Landroid/app/Activity;Ljava/lang/String;II)V",
-					  activity.object<jobject>(), jid.object<jstring>(), virtualWidth,
-					  virtualHeight);
-
-	const QPoint pos = mapTo(top, QPoint(0, 0));
-	QJniObject::callStaticMethod<void>("com/obsproject/studio/ObsWebOverlay", "setBoundsLogical",
-					  "(Landroid/app/Activity;Ljava/lang/String;IIIIII)V",
-					  activity.object<jobject>(), jid.object<jstring>(), pos.x(), pos.y(),
-					  width(), height(), top->width(), top->height());
-	if (hideWhenLoggedIn) {
-		const bool loggedIn = QJniObject::callStaticMethod<jboolean>(
-			"com/obsproject/studio/ObsWebOverlay", "isLoggedIn", "()Z") != 0;
-		QJniObject::callStaticMethod<void>(
-			"com/obsproject/studio/ObsWebOverlay", "setVisible",
-			"(Landroid/app/Activity;Ljava/lang/String;Z)V", activity.object<jobject>(),
-			jid.object<jstring>(), !loggedIn);
+	const QString url = currentUrl();
+	if (!overlayVisible || appliedUrl != url) {
+		overlayVisible = true;
+		appliedUrl = url;
+		appliedValid = false;
+		QJniObject jurl = QJniObject::fromString(url);
+		QJniObject::callStaticMethod<void>("com/obsproject/studio/ObsWebOverlay", "show",
+						  "(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;)V",
+						  activity.object<jobject>(), jid.object<jstring>(),
+						  jurl.object<jstring>());
 	}
 
-	overlayVisible = true;
+	const QPoint pos = mapTo(top, QPoint(0, 0));
+	const int windowW = top->width();
+	const int windowH = top->height();
+
+	const bool loggedIn = QJniObject::callStaticMethod<jboolean>(
+				      "com/obsproject/studio/ObsWebOverlay", "isLoggedIn", "()Z") != 0;
+	const bool dismissed = QJniObject::callStaticMethod<jboolean>(
+				       "com/obsproject/studio/ObsWebOverlay", "isDismissed",
+				       "(Ljava/lang/String;)Z", jid.object<jstring>()) != 0;
+
+	if (!appliedValid || appliedX != pos.x() || appliedY != pos.y() || appliedW != width() ||
+	    appliedH != height() || appliedWindowW != windowW || appliedWindowH != windowH ||
+	    appliedLoggedIn != loggedIn || appliedDismissed != dismissed) {
+		appliedValid = true;
+		appliedX = pos.x();
+		appliedY = pos.y();
+		appliedW = width();
+		appliedH = height();
+		appliedWindowW = windowW;
+		appliedWindowH = windowH;
+		appliedLoggedIn = loggedIn;
+		appliedDismissed = dismissed;
+
+		QJniObject::callStaticMethod<void>("com/obsproject/studio/ObsWebOverlay", "setVirtualSize",
+						  "(Landroid/app/Activity;Ljava/lang/String;II)V",
+						  activity.object<jobject>(), jid.object<jstring>(),
+						  virtualWidth, virtualHeight);
+		QJniObject::callStaticMethod<void>("com/obsproject/studio/ObsWebOverlay", "setBoundsLogical",
+						  "(Landroid/app/Activity;Ljava/lang/String;IIIIII)V",
+						  activity.object<jobject>(), jid.object<jstring>(), pos.x(),
+						  pos.y(), width(), height(), windowW, windowH);
+	}
+
+	const bool pageVisible = !hideWhenLoggedIn || !loggedIn;
+	if (!appliedVisibilityValid || appliedPageVisible != pageVisible) {
+		appliedVisibilityValid = true;
+		appliedPageVisible = pageVisible;
+		QJniObject::callStaticMethod<void>("com/obsproject/studio/ObsWebOverlay", "setVisible",
+						  "(Landroid/app/Activity;Ljava/lang/String;Z)V",
+						  activity.object<jobject>(), jid.object<jstring>(),
+						  pageVisible);
+	}
 #endif
 }
 
