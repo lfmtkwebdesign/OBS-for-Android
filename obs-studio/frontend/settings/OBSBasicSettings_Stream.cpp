@@ -7,7 +7,7 @@
 #include <docks/YouTubeAppDock.hpp>
 #endif
 #include <oauth/OAuth.hpp>
-#include <oauth/RestreamOAuth.hpp>
+#include <docks/TikTokChatDock.hpp>
 #ifdef YOUTUBE_ENABLED
 #include <utility/YoutubeApiWrappers.hpp>
 #endif
@@ -135,7 +135,7 @@ void OBSBasicSettings::InitStreamPage()
 	connect(ui->multitrackVideoConfigOverrideEnable, &QCheckBox::toggled, this,
 		&OBSBasicSettings::UpdateMultitrackVideo);
 
-	InitRestreamUi();
+	InitTikTokUi();
 }
 
 void OBSBasicSettings::LoadStream1Settings()
@@ -729,8 +729,6 @@ void OBSBasicSettings::ServiceChanged(bool resetFields)
 	if (IsRestreamService()) {
 		ui->streamStackWidget->setCurrentIndex((int)Section::StreamKey);
 	}
-
-	UpdateRestreamUi();
 
 	ui->useAuth->setVisible(custom);
 	ui->authUsernameLabel->setVisible(custom);
@@ -2023,83 +2021,34 @@ void OBSBasicSettings::ResetEncoders(bool streamOnly)
 #endif
 }
 
-void OBSBasicSettings::InitRestreamUi()
+void OBSBasicSettings::InitTikTokUi()
 {
-	if (restreamGroup) {
+	if (tiktokGroup) {
 		return;
 	}
 
-	RestreamOAuth *oauth = RestreamOAuth::Get();
+	tiktokGroup = new QGroupBox(QTStr("Basic.Settings.Stream.TikTok.Group"), this);
+	auto *form = new QFormLayout(tiktokGroup);
 
-	restreamGroup = new QGroupBox(QTStr("Basic.Settings.Stream.Restream.Group"), this);
-	auto *form = new QFormLayout(restreamGroup);
-
-	restreamClientId = new QLineEdit(oauth->clientId(), restreamGroup);
-	restreamClientSecret = new QLineEdit(oauth->clientSecret(), restreamGroup);
-	restreamClientSecret->setEchoMode(QLineEdit::Password);
-
-	auto *redirect = new QLabel(oauth->redirectUri(), restreamGroup);
-	redirect->setTextInteractionFlags(Qt::TextSelectableByMouse);
-
-	auto *connectButton = new QPushButton(QTStr("Basic.Settings.Stream.Restream.Connect"), restreamGroup);
-
-	auto *hint = new QLabel(QTStr("Basic.Settings.Stream.Restream.Hint"), restreamGroup);
+	tiktokUrl = new QLineEdit(TikTokChatUrl(), tiktokGroup);
+	auto *openButton = new QPushButton(QTStr("Basic.Settings.Stream.TikTok.Open"), tiktokGroup);
+	auto *hint = new QLabel(QTStr("Basic.Settings.Stream.TikTok.Hint"), tiktokGroup);
 	hint->setWordWrap(true);
 
-	restreamStatus = new QLabel(restreamGroup);
-	restreamStatus->setWordWrap(true);
-
-	form->addRow(QTStr("Basic.Settings.Stream.Restream.ClientId"), restreamClientId);
-	form->addRow(QTStr("Basic.Settings.Stream.Restream.ClientSecret"), restreamClientSecret);
-	form->addRow(QTStr("Basic.Settings.Stream.Restream.RedirectUri"), redirect);
-	form->addRow(connectButton);
+	form->addRow(QTStr("Basic.Settings.Stream.TikTok.Url"), tiktokUrl);
+	form->addRow(openButton);
 	form->addRow(hint);
-	form->addRow(restreamStatus);
 
-	ui->streamkeyPageLayout->addWidget(restreamGroup);
-	restreamGroup->setVisible(false);
+	ui->streamkeyPageLayout->addWidget(tiktokGroup);
 
-	connect(connectButton, &QPushButton::clicked, this, &OBSBasicSettings::RestreamConnectClicked);
-	connect(oauth, &RestreamOAuth::streamKeyReady, this, &OBSBasicSettings::RestreamStreamKeyReady);
-	connect(oauth, &RestreamOAuth::failed, this, &OBSBasicSettings::RestreamFailed);
-	connect(oauth, &RestreamOAuth::status, this, &OBSBasicSettings::RestreamStatus);
+	connect(openButton, &QPushButton::clicked, this, &OBSBasicSettings::TikTokOpenChatClicked);
+	connect(tiktokUrl, &QLineEdit::editingFinished, this,
+		[this]() { SetTikTokChatUrl(tiktokUrl->text().trimmed()); });
 }
 
-void OBSBasicSettings::UpdateRestreamUi()
+void OBSBasicSettings::TikTokOpenChatClicked()
 {
-	if (restreamGroup) {
-		restreamGroup->setVisible(IsRestreamService());
-	}
-}
-
-void OBSBasicSettings::RestreamConnectClicked()
-{
-	RestreamOAuth *oauth = RestreamOAuth::Get();
-	oauth->setCredentials(restreamClientId->text().trimmed(), restreamClientSecret->text().trimmed());
-
-	restreamStatus->setText(QString());
-
-	if (oauth->hasRefreshToken()) {
-		oauth->requestStreamKey();
-	} else {
-		oauth->login(this);
-	}
-}
-
-void OBSBasicSettings::RestreamStreamKeyReady(const QString &key)
-{
-	ui->key->setText(key);
-	restreamStatus->setText(QTStr("Restream.Status.KeyReady"));
-	stream1Changed = true;
-	EnableApplyButton(true);
-}
-
-void OBSBasicSettings::RestreamFailed(const QString &message)
-{
-	restreamStatus->setText(message);
-}
-
-void OBSBasicSettings::RestreamStatus(const QString &message)
-{
-	restreamStatus->setText(message);
+	QString url = tiktokUrl->text().trimmed();
+	SetTikTokChatUrl(url);
+	OpenTikTokChatPanel(url.isEmpty() ? TikTokChatUrl() : url);
 }

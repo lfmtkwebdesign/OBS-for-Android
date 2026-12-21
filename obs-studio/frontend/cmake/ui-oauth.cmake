@@ -7,10 +7,8 @@ target_sources(
     oauth/AuthListener.hpp
     oauth/OAuth.cpp
     oauth/OAuth.hpp
-    oauth/RestreamOAuth.cpp
-    oauth/RestreamOAuth.hpp
-    docks/RestreamChatDock.cpp
-    docks/RestreamChatDock.hpp
+    docks/TikTokChatDock.cpp
+    docks/TikTokChatDock.hpp
 )
 
 if(OS_ANDROID)

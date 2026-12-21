@@ -103,10 +103,8 @@ private:
 
 	QPointer<QLabel> advOutRecWarning;
 	QPointer<QLabel> simpleOutRecWarning;
-	QPointer<QGroupBox> restreamGroup;
-	QPointer<QLineEdit> restreamClientId;
-	QPointer<QLineEdit> restreamClientSecret;
-	QPointer<QLabel> restreamStatus;
+	QPointer<QGroupBox> tiktokGroup;
+	QPointer<QLineEdit> tiktokUrl;
 #ifdef __ANDROID__
 	QPointer<QLabel> simpleOutRecRateInfo;
 	bool appearancePageInitialized = false;
@@ -257,8 +255,7 @@ private:
 	inline bool IsWHIP() const;
 	bool IsRestreamService() const;
 	bool IsRestreamPreset() const;
-	void InitRestreamUi();
-	void UpdateRestreamUi();
+	void InitTikTokUi();
 	void LoadServices(bool showAll);
 	void OnOAuthStreamKeyConnected();
 	void OnAuthConnected();
@@ -296,10 +293,7 @@ private slots:
 	void on_useStreamKey_clicked();
 	void on_useAuth_toggled();
 	void on_server_currentIndexChanged(int index);
-	void RestreamConnectClicked();
-	void RestreamStreamKeyReady(const QString &key);
-	void RestreamFailed(const QString &message);
-	void RestreamStatus(const QString &message);
+	void TikTokOpenChatClicked();
 
 	void on_hotkeyFilterReset_clicked();
 	void on_hotkeyFilterSearch_textChanged(const QString text);

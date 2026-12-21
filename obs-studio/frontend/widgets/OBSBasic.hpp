@@ -504,8 +504,7 @@ private:
 
 	QPointer<OBSDock> controlsDock;
 	QPointer<OBSDock> mixerDock;
-	QPointer<OBSDock> restreamChatDock;
-
+	QPointer<OBSDock> tiktokChatDock;
 public:
 	void AddDockWidget(QDockWidget *dock, Qt::DockWidgetArea area, bool extraBrowser = false);
 	void RemoveDockWidget(const QString &name);
