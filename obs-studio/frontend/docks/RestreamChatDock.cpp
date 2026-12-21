@@ -40,6 +40,11 @@
 
 #include <obs-module.h>
 
+#ifdef __ANDROID__
+#include <utility/AndroidJniContext.hpp>
+#include <QJniObject>
+#endif
+
 #include "moc_RestreamChatDock.cpp"
 
 static QString FirstString(const QJsonObject &object, std::initializer_list<const char *> keys)
@@ -80,6 +85,26 @@ RestreamChatWidget::RestreamChatWidget(QWidget *parent) : QWidget(parent)
 	connectButton = new QPushButton(QTStr("Restream.Chat.Connect"), this);
 	top->addWidget(statusLabel, 1);
 	top->addWidget(connectButton);
+
+#ifdef __ANDROID__
+	auto *tiktokButton = new QPushButton(QTStr("Restream.Chat.TikTok"), this);
+	top->addWidget(tiktokButton);
+	connect(tiktokButton, &QPushButton::clicked, this, []() {
+		QJniObject activity = obsAndroidActivity();
+		if (!activity.isValid()) {
+			return;
+		}
+
+		QJniObject url = QJniObject::fromString(
+			QStringLiteral("https://livecenter.tiktok.com/common_live_chat?apply_mode=11"));
+		QJniObject closeLabel = QJniObject::fromString(QTStr("Restream.Chat.Close"));
+
+		QJniObject::callStaticMethod<void>("com/obsproject/studio/ObsTikTokChat", "show",
+						  "(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;)V",
+						  activity.object<jobject>(), url.object<jstring>(),
+						  closeLabel.object<jstring>());
+	});
+#endif
 
 	chatLog = new QTextBrowser(this);
 	chatLog->setOpenExternalLinks(true);
@@ -421,7 +446,7 @@ void RestreamChatWidget::HandleText(const QString &text)
 {
 	QJsonDocument document = QJsonDocument::fromJson(text.toUtf8());
 	if (document.isArray()) {
-		for (const QJsonValue &value : document.array()) {
+		for (QJsonValue value : document.array()) {
 			HandleAction(value.toObject());
 		}
 	} else if (document.isObject()) {
