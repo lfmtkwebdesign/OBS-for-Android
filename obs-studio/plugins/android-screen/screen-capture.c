@@ -33,6 +33,8 @@
 #include "capture-size.h"
 #include "screen-audio.h"
 
+extern struct obs_source_info android_system_audio_info;
+
 #define MAX_IMAGES 4
 #define RETRY_INTERVAL_NS (1000ULL * 1000000ULL)
 #define LIVE_CHECK_INTERVAL_NS (250ULL * 1000000ULL)
@@ -692,6 +694,11 @@ static void screen_destroy(void *data)
 	bfree(c);
 }
 
+int screen_video_sources_alive(void)
+{
+	return (int)os_atomic_load_long(&live_sources);
+}
+
 static void screen_activate(void *data)
 {
 	struct screen_source *c = data;
@@ -1166,12 +1173,15 @@ OBS_MODULE_USE_DEFAULT_LOCALE("android-screen", "en-US")
 bool obs_module_load(void)
 {
 	obs_register_source(&android_screen_capture_info);
+	obs_register_source(&android_system_audio_info);
 
 	const uint32_t flags = obs_get_source_output_flags("android_screen_capture");
 	if (!flags) {
 		blog(LOG_ERROR, "android-screen: 注册源类型 'android_screen_capture' 失败，请查看 libobs 错误日志");
 		return false;
 	}
+	if (!obs_get_source_output_flags("android_system_audio"))
+		blog(LOG_ERROR, "android-screen: 注册源类型 'android_system_audio' 失败，请查看 libobs 错误日志");
 
 	blog(LOG_INFO, "android-screen: 已注册源类型 'android_screen_capture'（flags=0x%x，宿主接口就绪=%d）",
 	     (unsigned)flags, (int)obs_android_screen_ready());
