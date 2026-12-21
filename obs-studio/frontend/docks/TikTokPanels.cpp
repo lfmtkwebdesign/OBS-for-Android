@@ -23,6 +23,7 @@
 #include <QDesktopServices>
 #include <QGridLayout>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QRegularExpression>
 #include <cstring>
 #include <QHBoxLayout>
@@ -234,8 +235,12 @@ QString WebPanelWidget::PageText() const
 		return QString();
 	}
 
-	QJsonDocument document = QJsonDocument::fromJson(encoded.toUtf8());
-	return document.isString() ? document.toString() : encoded;
+	const QByteArray wrapped = "{\"v\":" + encoded.toUtf8() + "}";
+	const QJsonObject object = QJsonDocument::fromJson(wrapped).object();
+	if (object.isEmpty()) {
+		return encoded;
+	}
+	return object.value(QStringLiteral("v")).toString();
 #else
 	return QString();
 #endif
