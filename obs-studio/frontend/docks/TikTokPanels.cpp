@@ -207,16 +207,11 @@ void WebPanelWidget::SyncOverlay()
 		QJniObject::callStaticMethod<void>(
 			"com/obsproject/studio/ObsWebOverlay", "setVisible",
 			"(Landroid/app/Activity;Ljava/lang/String;Z)V", activity.object<jobject>(),
-			jid.object<jstring>(), pageForced || !loggedIn);
+			jid.object<jstring>(), !loggedIn);
 	}
 
 	overlayVisible = true;
 #endif
-}
-
-void WebPanelWidget::SetPageForcedVisible(bool forced)
-{
-	pageForced = forced;
 }
 
 void WebPanelWidget::RequestPageText()
@@ -319,15 +314,6 @@ void LiveMetricsWidget::BuildTiles()
 		grid->addWidget(tile, index / 3, index % 3);
 		index++;
 	}
-
-	auto *pageButton = new QPushButton(QTStr("LiveMetrics.Page"), this);
-	pageButton->setCheckable(true);
-	connect(pageButton, &QPushButton::toggled, this, [this](bool checked) {
-		if (panel) {
-			panel->SetPageForcedVisible(checked);
-		}
-	});
-	grid->addWidget(pageButton, index / 3, index % 3);
 }
 
 void LiveMetricsWidget::SetValue(Metric &metric, const QString &text)

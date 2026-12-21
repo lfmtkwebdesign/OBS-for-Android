@@ -42,7 +42,6 @@ public:
 
 	void RequestPageText();
 	QString PageText() const;
-	void SetPageForcedVisible(bool forced);
 
 private slots:
 	void OpenExternally();
@@ -58,7 +57,6 @@ private:
 	int virtualWidth;
 	int virtualHeight;
 	bool hideWhenLoggedIn;
-	bool pageForced = false;
 	bool overlayVisible = false;
 };
 
