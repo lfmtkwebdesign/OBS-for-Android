@@ -16,11 +16,23 @@
 
 #include <qt-wrappers.hpp>
 
+#include <QCryptographicHash>
 #include <QFormLayout>
 #include <QGroupBox>
+#include <QHostAddress>
+#include <QHttpMultiPart>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QUrlQuery>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QRandomGenerator>
 #include <QUuid>
 
 static const QUuid &CustomServerUUID()
@@ -2036,14 +2048,26 @@ void OBSBasicSettings::InitTikTokUi()
 	auto *hint = new QLabel(QTStr("Basic.Settings.Stream.TikTok.Hint"), tiktokGroup);
 	hint->setWordWrap(true);
 
+	tiktokTitle = new QLineEdit(QTStr("Basic.Settings.Stream.TikTok.DefaultTitle"), tiktokGroup);
+	auto *connectButton = new QPushButton(QTStr("Basic.Settings.Stream.TikTok.StreamlabsConnect"), tiktokGroup);
+	auto *keyButton = new QPushButton(QTStr("Basic.Settings.Stream.TikTok.FetchKey"), tiktokGroup);
+	tiktokStatus = new QLabel(tiktokGroup);
+	tiktokStatus->setWordWrap(true);
+
 	form->addRow(QTStr("Basic.Settings.Stream.TikTok.Url"), tiktokUrl);
 	form->addRow(QTStr("Basic.Settings.Stream.TikTok.LiveCenterUrl"), tiktokLiveUrl);
 	form->addRow(openButton);
 	form->addRow(hint);
+	form->addRow(QTStr("Basic.Settings.Stream.TikTok.Title"), tiktokTitle);
+	form->addRow(connectButton);
+	form->addRow(keyButton);
+	form->addRow(tiktokStatus);
 
 	ui->streamkeyPageLayout->addWidget(tiktokGroup);
 
 	connect(openButton, &QPushButton::clicked, this, &OBSBasicSettings::TikTokOpenChatClicked);
+	connect(connectButton, &QPushButton::clicked, this, &OBSBasicSettings::TikTokConnectClicked);
+	connect(keyButton, &QPushButton::clicked, this, &OBSBasicSettings::TikTokFetchKeyClicked);
 	connect(tiktokUrl, &QLineEdit::editingFinished, this,
 		[this]() { SetTikTokPanelUrl("ChatUrl", tiktokUrl->text().trimmed()); });
 	connect(tiktokLiveUrl, &QLineEdit::editingFinished, this,
@@ -2055,4 +2079,197 @@ void OBSBasicSettings::TikTokOpenChatClicked()
 	QString url = tiktokUrl->text().trimmed();
 	SetTikTokPanelUrl("ChatUrl", url);
 	OpenTikTokChatPanel(url.isEmpty() ? TikTokPanelUrl("ChatUrl") : url);
+}
+
+static const char *kStreamlabsUserAgent =
+	"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+	"StreamlabsDesktop/1.20.4 Chrome/122.0.6261.156 Electron/29.3.1 Safari/537.36";
+
+void OBSBasicSettings::TikTokConnectClicked()
+{
+	if (!tiktokServer) {
+		tiktokServer = new QTcpServer(this);
+		connect(tiktokServer, &QTcpServer::newConnection, this,
+			&OBSBasicSettings::TikTokHandleRedirect);
+	}
+
+	if (tiktokServer->isListening()) {
+		tiktokServer->close();
+	}
+
+	if (!tiktokServer->listen(QHostAddress::LocalHost, 0)) {
+		tiktokStatus->setText(
+			QTStr("Basic.Settings.Stream.TikTok.LoginError").arg(tiktokServer->errorString()));
+		return;
+	}
+
+	QByteArray random(64, 0);
+	for (int i = 0; i < random.size(); i++) {
+		random[i] = (char)(QRandomGenerator::global()->generate() & 0xFF);
+	}
+	tiktokVerifier = random.toHex();
+
+	const QByteArray challenge =
+		QCryptographicHash::hash(tiktokVerifier, QCryptographicHash::Sha256)
+			.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
+
+	const QString url =
+		QStringLiteral("https://streamlabs.com/slobs/login?skip_splash=true&external=electron&tiktok"
+			       "&force_verify&origin=slobs&port=%1&code_challenge=%2&code_flow=true")
+			.arg(tiktokServer->serverPort())
+			.arg(QString::fromLatin1(challenge));
+
+	tiktokStatus->setText(QTStr("Basic.Settings.Stream.TikTok.LoginOpen"));
+	OpenTikTokChatPanel(url);
+}
+
+void OBSBasicSettings::TikTokHandleRedirect()
+{
+	while (tiktokServer && tiktokServer->hasPendingConnections()) {
+		QTcpSocket *socket = tiktokServer->nextPendingConnection();
+		connect(socket, &QTcpSocket::disconnected, socket, &QTcpSocket::deleteLater);
+		connect(socket, &QTcpSocket::readyRead, this, [this, socket]() {
+			const QByteArray data = socket->readAll();
+			const int lineEnd = data.indexOf("\r\n");
+			if (lineEnd < 0) {
+				return;
+			}
+
+			const QList<QByteArray> parts = data.left(lineEnd).split(' ');
+			const QByteArray target = parts.size() > 1 ? parts[1] : QByteArray("/");
+			const QUrl url = QUrl::fromEncoded(QByteArrayLiteral("http://127.0.0.1") + target);
+			const QUrlQuery query(url);
+
+			if (!url.hasQuery()) {
+				const QByteArray missing = "HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n";
+				socket->write(missing);
+				socket->disconnectFromHost();
+				return;
+			}
+
+			const QByteArray body =
+				"<html><body style=\"font-family:sans-serif;text-align:center;padding-top:48px\">"
+				"<h2>Streamlabs</h2><p>Login recebido. Pode fechar esta janela e voltar ao OBS.</p>"
+				"</body></html>";
+			const QByteArray response =
+				"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n"
+				"Content-Length: " +
+				QByteArray::number(body.size()) + "\r\n\r\n" + body;
+			socket->write(response);
+			socket->disconnectFromHost();
+			tiktokServer->close();
+
+			const QString code = query.queryItemValue("code");
+			if (query.queryItemValue("success") == QStringLiteral("true") && !code.isEmpty()) {
+				TikTokRequestToken(code);
+			} else {
+				tiktokStatus->setText(
+					QTStr("Basic.Settings.Stream.TikTok.LoginCancelled"));
+			}
+		});
+	}
+}
+
+void OBSBasicSettings::TikTokRequestToken(const QString &code)
+{
+	if (!tiktokNam) {
+		tiktokNam = new QNetworkAccessManager(this);
+	}
+
+	QUrl url(QStringLiteral("https://streamlabs.com/api/v5/slobs/auth/data"));
+	QUrlQuery query;
+	query.addQueryItem(QStringLiteral("code_verifier"), QString::fromLatin1(tiktokVerifier));
+	query.addQueryItem(QStringLiteral("code"), code);
+	url.setQuery(query);
+
+	QNetworkRequest request(url);
+	request.setHeader(QNetworkRequest::UserAgentHeader, QString::fromLatin1(kStreamlabsUserAgent));
+
+	QNetworkReply *reply = tiktokNam->get(request);
+	connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+		reply->deleteLater();
+		const QJsonObject json = QJsonDocument::fromJson(reply->readAll()).object();
+		const QString token = json.value(QStringLiteral("data"))
+					      .toObject()
+					      .value(QStringLiteral("oauth_token"))
+					      .toString();
+		if (token.isEmpty()) {
+			tiktokStatus->setText(QTStr("Basic.Settings.Stream.TikTok.TokenError")
+						      .arg(reply->errorString()));
+			return;
+		}
+
+		config_t *config = App()->GetUserConfig();
+		config_set_string(config, "TikTok", "StreamlabsToken", token.toUtf8().constData());
+		config_save_safe(config, "tmp", nullptr);
+		tiktokStatus->setText(QTStr("Basic.Settings.Stream.TikTok.Connected"));
+	});
+}
+
+void OBSBasicSettings::TikTokFetchKeyClicked()
+{
+	const char *stored =
+		config_get_string(App()->GetUserConfig(), "TikTok", "StreamlabsToken");
+	if (!stored || !*stored) {
+		tiktokStatus->setText(QTStr("Basic.Settings.Stream.TikTok.NeedLogin"));
+		return;
+	}
+
+	if (!tiktokNam) {
+		tiktokNam = new QNetworkAccessManager(this);
+	}
+
+	auto *multi = new QHttpMultiPart(QHttpMultiPart::FormDataType);
+	auto addPart = [multi](const char *name, const QString &value) {
+		QHttpPart part;
+		part.setHeader(QNetworkRequest::ContentDispositionHeader,
+			       QStringLiteral("form-data; name=\"%1\"").arg(QString::fromLatin1(name)));
+		part.setBody(value.toUtf8());
+		multi->append(part);
+	};
+
+	QString title = tiktokTitle->text().trimmed();
+	if (title.isEmpty()) {
+		title = QTStr("Basic.Settings.Stream.TikTok.DefaultTitle");
+	}
+	addPart("title", title);
+	addPart("device_platform", QStringLiteral("win32"));
+	addPart("category", QString());
+	addPart("audience_type", QStringLiteral("0"));
+
+	QNetworkRequest request(
+		QUrl(QStringLiteral("https://streamlabs.com/api/v5/slobs/tiktok/stream/start")));
+	request.setRawHeader("Authorization", QByteArrayLiteral("Bearer ") + QByteArray(stored));
+	request.setHeader(QNetworkRequest::UserAgentHeader, QString::fromLatin1(kStreamlabsUserAgent));
+
+	QNetworkReply *reply = tiktokNam->post(request, multi);
+	multi->setParent(reply);
+
+	connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+		reply->deleteLater();
+		const QJsonObject json = QJsonDocument::fromJson(reply->readAll()).object();
+		const QString rtmp = json.value(QStringLiteral("rtmp")).toString();
+		const QString key = json.value(QStringLiteral("key")).toString();
+
+		if (rtmp.isEmpty() || key.isEmpty()) {
+			const QString message = json.value(QStringLiteral("message")).toString();
+			tiktokStatus->setText(
+				QTStr("Basic.Settings.Stream.TikTok.KeyError")
+					.arg(message.isEmpty() ? reply->errorString() : message));
+			return;
+		}
+
+		ui->customServer->setText(rtmp);
+		ui->key->setText(key);
+		for (int i = 0; i < ui->service->count(); i++) {
+			if (ui->service->itemData(i).toInt() == (int)ListOpt::Custom) {
+				ui->service->setCurrentIndex(i);
+				break;
+			}
+		}
+
+		stream1Changed = true;
+		EnableApplyButton(true);
+		tiktokStatus->setText(QTStr("Basic.Settings.Stream.TikTok.KeyReady"));
+	});
 }

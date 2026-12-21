@@ -26,6 +26,7 @@
 
 #include <utility/FFmpegShared.hpp>
 
+#include <QByteArray>
 #include <QHash>
 #include <QPointer>
 
@@ -41,7 +42,9 @@ class QCheckBox;
 class QGroupBox;
 class QLabel;
 class QLineEdit;
+class QNetworkAccessManager;
 class QPushButton;
+class QTcpServer;
 struct FFmpegFormat;
 struct OBSTheme;
 
@@ -106,6 +109,11 @@ private:
 	QPointer<QGroupBox> tiktokGroup;
 	QPointer<QLineEdit> tiktokUrl;
 	QPointer<QLineEdit> tiktokLiveUrl;
+	QPointer<QLineEdit> tiktokTitle;
+	QPointer<QLabel> tiktokStatus;
+	QTcpServer *tiktokServer = nullptr;
+	QNetworkAccessManager *tiktokNam = nullptr;
+	QByteArray tiktokVerifier;
 #ifdef __ANDROID__
 	QPointer<QLabel> simpleOutRecRateInfo;
 	bool appearancePageInitialized = false;
@@ -295,6 +303,10 @@ private slots:
 	void on_useAuth_toggled();
 	void on_server_currentIndexChanged(int index);
 	void TikTokOpenChatClicked();
+	void TikTokConnectClicked();
+	void TikTokFetchKeyClicked();
+	void TikTokHandleRedirect();
+	void TikTokRequestToken(const QString &code);
 
 	void on_hotkeyFilterReset_clicked();
 	void on_hotkeyFilterSearch_textChanged(const QString text);
