@@ -32,12 +32,15 @@ public final class ObsChatOverlay {
                 settings.setJavaScriptEnabled(true);
                 settings.setDomStorageEnabled(true);
                 settings.setDatabaseEnabled(true);
+                settings.setUseWideViewPort(true);
+                settings.setLoadWithOverviewMode(true);
                 settings.setUserAgentString(settings.getUserAgentString().replace("; wv", ""));
 
                 CookieManager cookies = CookieManager.getInstance();
                 cookies.setAcceptCookie(true);
                 cookies.setAcceptThirdPartyCookies(web, true);
 
+                web.setBackgroundColor(0xFF14141E);
                 web.setWebViewClient(new WebViewClient());
                 activity.addContentView(web, new FrameLayout.LayoutParams(1, 1));
             }
@@ -65,11 +68,14 @@ public final class ObsChatOverlay {
             final int sw = surface != null ? surface[2] : decor.getWidth();
             final int sh = surface != null ? surface[3] : decor.getHeight();
 
+            final int[] content = new int[2];
+            activity.findViewById(android.R.id.content).getLocationOnScreen(content);
+
             final float scaleX = windowW > 0 ? (float) sw / windowW : 1f;
             final float scaleY = windowH > 0 ? (float) sh / windowH : 1f;
 
-            final int x = sx + Math.round(qx * scaleX);
-            final int y = sy + Math.round(qy * scaleY);
+            final int x = sx - content[0] + Math.round(qx * scaleX);
+            final int y = sy - content[1] + Math.round(qy * scaleY);
             final int w = Math.max(1, Math.round(qw * scaleX));
             final int h = Math.max(1, Math.round(qh * scaleY));
 
@@ -97,7 +103,7 @@ public final class ObsChatOverlay {
     }
 
     private static int[] surfaceRect(Activity activity) {
-        View surface = findSurface(activity.getWindow().getDecorView());
+        View surface = findLargestSurface(activity.getWindow().getDecorView());
         if (surface == null)
             return null;
 
@@ -106,18 +112,23 @@ public final class ObsChatOverlay {
         return new int[] {location[0], location[1], surface.getWidth(), surface.getHeight()};
     }
 
-    private static View findSurface(View view) {
-        if (view instanceof SurfaceView)
-            return view;
+    private static View findLargestSurface(View view) {
+        View best = view instanceof SurfaceView ? view : null;
+        long bestArea = best != null ? (long) best.getWidth() * best.getHeight() : -1;
 
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
             for (int i = 0; i < group.getChildCount(); i++) {
-                View found = findSurface(group.getChildAt(i));
-                if (found != null)
-                    return found;
+                View found = findLargestSurface(group.getChildAt(i));
+                if (found == null)
+                    continue;
+                long area = (long) found.getWidth() * found.getHeight();
+                if (area > bestArea) {
+                    best = found;
+                    bestArea = area;
+                }
             }
         }
-        return null;
+        return best;
     }
 }
