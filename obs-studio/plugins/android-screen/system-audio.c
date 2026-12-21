@@ -16,12 +16,11 @@
 
 #define RETRY_INTERVAL_NS 3000000000ULL
 
-extern int screen_video_sources_alive(void);
-
 static volatile long live_audio_sources = 0;
 
 struct system_audio_source {
 	obs_source_t *source;
+	volatile long manual_consent_requested;
 	bool activated;
 	bool audio_started;
 	bool consent_asked;
@@ -58,6 +57,11 @@ static void system_audio_destroy(void *data)
 	bfree(c);
 }
 
+int screen_audio_sources_alive(void)
+{
+	return (int)os_atomic_load_long(&live_audio_sources);
+}
+
 static void system_audio_activate(void *data)
 {
 	struct system_audio_source *c = data;
@@ -84,6 +88,11 @@ static void system_audio_tick(void *data, float seconds)
 	if (!c->activated)
 		return;
 
+	if (os_atomic_exchange_long(&c->manual_consent_requested, 0)) {
+		c->consent_asked = false;
+		c->next_try_ns = 0;
+	}
+
 	const uint64_t now = os_gettime_ns();
 	if (now < c->next_try_ns)
 		return;
@@ -94,9 +103,12 @@ static void system_audio_tick(void *data, float seconds)
 			screen_audio_release(c->source);
 			c->audio_started = false;
 		}
+		if (!obs_android_screen_ready())
+			return;
 		if (!c->consent_asked) {
 			c->consent_asked = true;
-			obs_android_screen_request_consent();
+			if (obs_android_screen_request_consent() < 0)
+				c->consent_asked = false;
 		}
 		return;
 	}
@@ -116,9 +128,10 @@ static bool on_request_consent(obs_properties_t *props, obs_property_t *property
 	UNUSED_PARAMETER(property);
 	struct system_audio_source *c = data;
 
-	c->consent_asked = true;
-	c->next_try_ns = 0;
-	obs_android_screen_request_consent();
+	if (!c)
+		return false;
+
+	os_atomic_set_long(&c->manual_consent_requested, 1);
 	return false;
 }
 

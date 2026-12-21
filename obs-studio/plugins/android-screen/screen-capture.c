@@ -678,7 +678,7 @@ static void screen_destroy(void *data)
 	close_capture(c, "源销毁");
 	pthread_mutex_unlock(&c->lifecycle_mx);
 
-	if (os_atomic_dec_long(&live_sources) == 0) {
+	if (os_atomic_dec_long(&live_sources) == 0 && screen_audio_sources_alive() == 0) {
 		blog(LOG_INFO, "android-screen: 最后一个屏幕采集源已销毁，正在释放投影授权");
 		screen_jni_release_consent();
 	}
