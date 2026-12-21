@@ -17,9 +17,13 @@
 
 #pragma once
 
+#include <QList>
 #include <QString>
+#include <QStringList>
 #include <QTimer>
 #include <QWidget>
+
+class QLabel;
 
 const char *DefaultTikTokChatUrl();
 const char *DefaultTikTokLiveCenterUrl();
@@ -35,6 +39,9 @@ public:
 	WebPanelWidget(const char *overlayId, const char *configKey, const char *defaultUrl,
 		       int virtualWidth = 0, int virtualHeight = 0, QWidget *parent = nullptr);
 
+	void RequestPageText();
+	QString PageText() const;
+
 private slots:
 	void OpenExternally();
 	void SyncOverlay();
@@ -49,4 +56,29 @@ private:
 	int virtualWidth;
 	int virtualHeight;
 	bool overlayVisible = false;
+};
+
+class LiveMetricsWidget : public QWidget {
+	Q_OBJECT
+
+public:
+	LiveMetricsWidget(WebPanelWidget *panel, QWidget *parent = nullptr);
+
+private slots:
+	void Refresh();
+
+private:
+	struct Metric {
+		QString label;
+		QStringList words;
+		QLabel *value = nullptr;
+	};
+
+	void BuildTiles();
+	void SetValue(Metric &metric, const QString &text);
+	void Parse(const QString &text);
+
+	WebPanelWidget *panel = nullptr;
+	QTimer timer;
+	QList<Metric> metrics;
 };

@@ -21,6 +21,7 @@ public final class ObsWebOverlay {
     private static final Map<String, WebView> views = new HashMap<>();
     private static final Map<String, String> loadedUrls = new HashMap<>();
     private static final Map<String, int[]> virtualSizes = new HashMap<>();
+    private static final Map<String, String> latestText = new HashMap<>();
 
     private ObsWebOverlay() {}
 
@@ -125,6 +126,22 @@ public final class ObsWebOverlay {
             web.setScaleY(scale);
             web.setVisibility(View.VISIBLE);
         });
+    }
+
+    public static void evaluate(final Activity activity, final String id, final String script) {
+        if (activity == null || id == null || script == null)
+            return;
+
+        activity.runOnUiThread(() -> {
+            WebView web = views.get(id);
+            if (web != null)
+                web.evaluateJavascript(script, value -> latestText.put(id, value != null ? value : ""));
+        });
+    }
+
+    public static String latestText(final String id) {
+        String value = latestText.get(id);
+        return value != null ? value : "";
     }
 
     public static void hide(final Activity activity, final String id) {

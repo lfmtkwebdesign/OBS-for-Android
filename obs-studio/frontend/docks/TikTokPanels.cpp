@@ -21,6 +21,9 @@
 #include <qt-wrappers.hpp>
 
 #include <QDesktopServices>
+#include <QGridLayout>
+#include <QJsonDocument>
+#include <QRegularExpression>
 #include <cstring>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -38,6 +41,18 @@
 #include <util/config-file.h>
 
 #include "moc_TikTokPanels.cpp"
+
+static const char *kScrapeScript =
+	"(function(){"
+	"var parts=[];"
+	"var walk=function(root){"
+	"if(!root)return;"
+	"if(root.nodeType===3){var t=root.textContent.trim();if(t)parts.push(t);return;}"
+	"if(root.nodeType===1||root.nodeType===11){"
+	"if(root.shadowRoot)walk(root.shadowRoot);"
+	"for(var c=root.firstChild;c;c=c.nextSibling)walk(c);}};"
+	"walk(document.body||document.documentElement);"
+	"return parts.join('\\n').slice(0,20000);})()";
 
 static const char *kTikTokChatUrl = "https://livecenter.tiktok.com/common_live_chat?apply_mode=11";
 static const char *kTikTokLiveCenterUrl = "https://livecenter.tiktok.com/realtime";
@@ -183,4 +198,162 @@ void WebPanelWidget::SyncOverlay()
 					  width(), height(), top->width(), top->height());
 	overlayVisible = true;
 #endif
+}
+
+void WebPanelWidget::RequestPageText()
+{
+#ifdef __ANDROID__
+	if (!isVisible()) {
+		return;
+	}
+
+	QJniObject activity = obsAndroidActivity();
+	if (!activity.isValid()) {
+		return;
+	}
+
+	QJniObject jid = QJniObject::fromString(overlayId);
+	QJniObject script = QJniObject::fromString(QString::fromUtf8(kScrapeScript));
+
+	QJniObject::callStaticMethod<void>("com/obsproject/studio/ObsWebOverlay", "evaluate",
+					  "(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;)V",
+					  activity.object<jobject>(), jid.object<jstring>(), script.object<jstring>());
+#endif
+}
+
+QString WebPanelWidget::PageText() const
+{
+#ifdef __ANDROID__
+	QJniObject jid = QJniObject::fromString(overlayId);
+	QJniObject result = QJniObject::callStaticObjectMethod(
+		"com/obsproject/studio/ObsWebOverlay", "latestText", "(Ljava/lang/String;)Ljava/lang/String;",
+		jid.object<jstring>());
+
+	QString encoded = result.toString();
+	if (encoded.isEmpty()) {
+		return QString();
+	}
+
+	QJsonDocument document = QJsonDocument::fromJson(encoded.toUtf8());
+	return document.isString() ? document.toString() : encoded;
+#else
+	return QString();
+#endif
+}
+
+LiveMetricsWidget::LiveMetricsWidget(WebPanelWidget *panel_, QWidget *parent)
+	: QWidget(parent), panel(panel_)
+{
+	metrics.append({QTStr("LiveMetrics.Viewers"),
+			{QStringLiteral("espectadores"), QStringLiteral("viewers"), QStringLiteral("watching"),
+			 QStringLiteral("assistindo")}});
+	metrics.append({QTStr("LiveMetrics.Diamonds"),
+			{QStringLiteral("diamantes"), QStringLiteral("diamonds")}});
+	metrics.append(
+		{QTStr("LiveMetrics.Likes"), {QStringLiteral("curtidas"), QStringLiteral("likes")}});
+	metrics.append({QTStr("LiveMetrics.Comments"),
+			{QStringLiteral("comentários"), QStringLiteral("comentarios"),
+			 QStringLiteral("comments")}});
+	metrics.append({QTStr("LiveMetrics.Gifts"),
+			{QStringLiteral("presentes"), QStringLiteral("gifts")}});
+
+	BuildTiles();
+
+#ifdef __ANDROID__
+	timer.setInterval(1000);
+	connect(&timer, &QTimer::timeout, this, &LiveMetricsWidget::Refresh);
+	timer.start();
+#else
+	hide();
+#endif
+}
+
+void LiveMetricsWidget::BuildTiles()
+{
+	auto *grid = new QGridLayout(this);
+	grid->setContentsMargins(6, 6, 6, 6);
+	grid->setSpacing(6);
+
+	int index = 0;
+	for (Metric &metric : metrics) {
+		auto *tile = new QWidget(this);
+		auto *layout = new QVBoxLayout(tile);
+		layout->setContentsMargins(0, 0, 0, 0);
+		layout->setSpacing(0);
+
+		metric.value = new QLabel(QStringLiteral("—"), tile);
+		QFont font = metric.value->font();
+		font.setBold(true);
+		font.setPointSizeF(font.pointSizeF() + 6);
+		metric.value->setFont(font);
+
+		auto *caption = new QLabel(metric.label, tile);
+		caption->setStyleSheet(QStringLiteral("color: #888;"));
+
+		layout->addWidget(metric.value);
+		layout->addWidget(caption);
+
+		grid->addWidget(tile, index / 3, index % 3);
+		index++;
+	}
+}
+
+void LiveMetricsWidget::SetValue(Metric &metric, const QString &text)
+{
+	if (metric.value && metric.value->text() != text) {
+		metric.value->setText(text);
+	}
+}
+
+void LiveMetricsWidget::Parse(const QString &text)
+{
+	if (text.isEmpty()) {
+		return;
+	}
+
+	static const QRegularExpression numberRe(QStringLiteral("(\\d[\\d.,]*\\s*[KkMmBb]?)"));
+	const QStringList lines = text.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+
+	for (Metric &metric : metrics) {
+		for (int i = 0; i < lines.size(); i++) {
+			bool labelled = false;
+			for (const QString &word : metric.words) {
+				if (lines[i].contains(word, Qt::CaseInsensitive)) {
+					labelled = true;
+					break;
+				}
+			}
+			if (!labelled) {
+				continue;
+			}
+
+			QString found;
+			for (int offset : {0, -1, 1}) {
+				const int line = i + offset;
+				if (line < 0 || line >= lines.size()) {
+					continue;
+				}
+				const auto match = numberRe.match(lines[line]);
+				if (match.hasMatch()) {
+					found = match.captured(1).trimmed();
+					break;
+				}
+			}
+
+			if (!found.isEmpty()) {
+				SetValue(metric, found);
+				break;
+			}
+		}
+	}
+}
+
+void LiveMetricsWidget::Refresh()
+{
+	if (!panel || !panel->isVisible()) {
+		return;
+	}
+
+	panel->RequestPageText();
+	Parse(panel->PageText());
 }
