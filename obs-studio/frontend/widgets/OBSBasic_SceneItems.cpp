@@ -95,6 +95,7 @@ static inline bool HasAudioDevices(const char *source_id)
 
 void OBSBasic::CreateFirstRunSources()
 {
+#ifndef __ANDROID__
 	bool hasDesktopAudio = HasAudioDevices(App()->OutputAudioSource());
 
 #ifdef __APPLE__
@@ -108,7 +109,6 @@ void OBSBasic::CreateFirstRunSources()
 	if (hasDesktopAudio) {
 		ResetAudioDevice(App()->OutputAudioSource(), "default", Str("Basic.DesktopDevice1"), 1);
 	}
-#ifndef __ANDROID__
 	if (HasAudioDevices(App()->InputAudioSource())) {
 		ResetAudioDevice(App()->InputAudioSource(), "default", Str("Basic.AuxDevice1"), 3);
 	}

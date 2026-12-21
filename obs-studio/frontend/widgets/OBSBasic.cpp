@@ -53,6 +53,7 @@
 #ifdef YOUTUBE_ENABLED
 #include <docks/YouTubeAppDock.hpp>
 #endif
+#include <docks/RestreamChatDock.hpp>
 #include <dialogs/NameDialog.hpp>
 #include <dialogs/OBSAbout.hpp>
 #include <dialogs/OBSBasicAdvAudio.hpp>
@@ -440,6 +441,16 @@ OBSBasic::OBSBasic(QWidget *parent) : OBSMainWindow(parent), undo_s(ui), ui(new 
 #endif
 	statsDock->resize(700, 200);
 
+	restreamChatDock = new OBSDock();
+	restreamChatDock->setObjectName(QStringLiteral("restreamChatDock"));
+#ifdef __ANDROID__
+	restreamChatDock->setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable);
+#endif
+	restreamChatDock->setWindowTitle(QTStr("Restream.Chat.Title"));
+	restreamChatDock->setWidget(new RestreamChatWidget(restreamChatDock));
+	addDockWidget(Qt::BottomDockWidgetArea, restreamChatDock);
+	restreamChatDock->setVisible(false);
+
 	copyActionsDynamicProperties();
 
 	qRegisterMetaType<int64_t>("int64_t");
@@ -599,6 +610,7 @@ OBSBasic::OBSBasic(QWidget *parent) : OBSMainWindow(parent), undo_s(ui), ui(new 
 	SETUP_DOCK(ui->mixerDock);
 	SETUP_DOCK(ui->transitionsDock);
 	SETUP_DOCK(controlsDock);
+	SETUP_DOCK(restreamChatDock);
 #ifdef __ANDROID__
 	/* Keep statsDock hidden on Android so opening Stats from the Docks menu
 	 * never auto-embeds it into the narrow main-window dock strip. Instead,

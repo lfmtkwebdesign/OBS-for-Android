@@ -1503,7 +1503,7 @@ bool OBSApp::IsMissingFilesCheckDisabled()
  * mapping the UI asked for pulse_input_capture, which does not exist on Android,
  * so no audio input device was ever created. */
 #define INPUT_AUDIO_SOURCE "android_audio_input"
-#define OUTPUT_AUDIO_SOURCE "pulse_output_capture"
+#define OUTPUT_AUDIO_SOURCE "android_system_audio"
 #else
 #define INPUT_AUDIO_SOURCE "pulse_input_capture"
 #define OUTPUT_AUDIO_SOURCE "pulse_output_capture"
