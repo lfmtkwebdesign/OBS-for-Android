@@ -138,6 +138,9 @@ static bool on_request_consent(obs_properties_t *props, obs_property_t *property
 static obs_properties_t *system_audio_properties(void *data)
 {
 	obs_properties_t *props = obs_properties_create();
+	obs_property_t *device = obs_properties_add_list(props, "device_id", obs_module_text("SystemAudio.Device"),
+							 OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
+	obs_property_list_add_string(device, obs_module_text("SystemAudio.Device"), "default");
 	obs_properties_add_text(props, "info", obs_module_text("SystemAudio.Info"), OBS_TEXT_INFO);
 	obs_properties_add_button2(props, "request_consent", obs_module_text("RequestConsentAudio"),
 				   on_request_consent, data);
