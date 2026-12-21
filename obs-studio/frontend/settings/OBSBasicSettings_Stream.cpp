@@ -14,6 +14,7 @@
 #include <widgets/OBSBasic.hpp>
 #include <widgets/OBSAndroidDisplay.hpp> // P-2 服务列表探针（logcat tag OBS-display）
 
+#include <obs-module.h>
 #include <qt-wrappers.hpp>
 
 #include <QCryptographicHash>
@@ -2202,7 +2203,7 @@ void OBSBasicSettings::TikTokRequestToken(const QString &code)
 		config_t *config = App()->GetUserConfig();
 		config_set_string(config, "TikTok", "StreamlabsToken", token.toUtf8().constData());
 		config_save_safe(config, "tmp", nullptr);
-		tiktokStatus->setText(QTStr("Basic.Settings.Stream.TikTok.Connected"));
+		TikTokValidateToken(token);
 	});
 }
 
@@ -2271,5 +2272,43 @@ void OBSBasicSettings::TikTokFetchKeyClicked()
 		stream1Changed = true;
 		EnableApplyButton(true);
 		tiktokStatus->setText(QTStr("Basic.Settings.Stream.TikTok.KeyReady"));
+	});
+}
+
+void OBSBasicSettings::TikTokValidateToken(const QString &token)
+{
+	QNetworkRequest request(QUrl(QStringLiteral("https://streamlabs.com/api/v5/slobs/tiktok/info")));
+	request.setRawHeader("Authorization", QByteArrayLiteral("Bearer ") + token.toUtf8());
+	request.setHeader(QNetworkRequest::UserAgentHeader, QString::fromLatin1(kStreamlabsUserAgent));
+
+	QNetworkReply *reply = tiktokNam->get(request);
+	connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+		reply->deleteLater();
+		const QByteArray body = reply->readAll();
+		const int httpStatus =
+			reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+		blog(LOG_INFO, "tiktok: account info HTTP %d: %s", httpStatus, body.left(400).constData());
+
+		if (reply->error() != QNetworkReply::NoError) {
+			config_t *config = App()->GetUserConfig();
+			config_remove_value(config, "TikTok", "StreamlabsToken");
+			config_save_safe(config, "tmp", nullptr);
+			tiktokStatus->setText(QTStr("Basic.Settings.Stream.TikTok.TokenRejected")
+						      .arg(reply->errorString()));
+			return;
+		}
+
+		const QJsonObject json = QJsonDocument::fromJson(body).object();
+		QString name = json.value(QStringLiteral("username")).toString();
+		if (name.isEmpty()) {
+			name = json.value(QStringLiteral("name")).toString();
+		}
+		if (name.isEmpty()) {
+			name = json.value(QStringLiteral("display_name")).toString();
+		}
+
+		tiktokStatus->setText(name.isEmpty()
+					      ? QTStr("Basic.Settings.Stream.TikTok.Connected")
+					      : QTStr("Basic.Settings.Stream.TikTok.ConnectedAs").arg(name));
 	});
 }

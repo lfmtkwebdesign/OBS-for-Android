@@ -307,6 +307,7 @@ private slots:
 	void TikTokFetchKeyClicked();
 	void TikTokHandleRedirect();
 	void TikTokRequestToken(const QString &code);
+	void TikTokValidateToken(const QString &token);
 
 	void on_hotkeyFilterReset_clicked();
 	void on_hotkeyFilterSearch_textChanged(const QString text);
