@@ -12,6 +12,7 @@ import android.webkit.CookieManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.FrameLayout;
 
 import java.util.HashMap;
@@ -22,6 +23,9 @@ public final class ObsWebOverlay {
     private static final Map<String, String> loadedUrls = new HashMap<>();
     private static final Map<String, int[]> virtualSizes = new HashMap<>();
     private static final Map<String, String> latestText = new HashMap<>();
+    private static String dismissedId;
+    private static String expandedId;
+    private static Button closeButton;
 
     private ObsWebOverlay() {}
 
@@ -71,6 +75,48 @@ public final class ObsWebOverlay {
         });
     }
 
+    public static void clearDismissed(final String id) {
+        if (id != null && id.equals(dismissedId))
+            dismissedId = null;
+    }
+
+    private static boolean isLoggedIn() {
+        CookieManager cookies = CookieManager.getInstance();
+        for (String site : new String[] {"https://www.tiktok.com", "https://livecenter.tiktok.com"}) {
+            String cookie = cookies.getCookie(site);
+            if (cookie != null && cookie.contains("sessionid="))
+                return true;
+        }
+        return false;
+    }
+
+    private static void updateCloseButton(Activity activity, boolean expand, String id) {
+        if (expand) {
+            expandedId = id;
+            if (closeButton == null) {
+                final float density = activity.getResources().getDisplayMetrics().density;
+                final int size = Math.round(48 * density);
+                closeButton = new Button(activity);
+                closeButton.setText("✕");
+                closeButton.setAlpha(0.85f);
+                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    size, size, android.view.Gravity.TOP | android.view.Gravity.END);
+                activity.addContentView(closeButton, lp);
+                closeButton.setOnClickListener(v -> {
+                    dismissedId = expandedId;
+                    if (closeButton != null)
+                        closeButton.setVisibility(View.GONE);
+                });
+            }
+            closeButton.setVisibility(View.VISIBLE);
+        } else {
+            if (id.equals(expandedId))
+                expandedId = null;
+            if (closeButton != null)
+                closeButton.setVisibility(View.GONE);
+        }
+    }
+
     public static void setBoundsLogical(final Activity activity, final String id, final int qx, final int qy,
                                         final int qw, final int qh, final int windowW, final int windowH) {
         if (activity == null || id == null)
@@ -93,6 +139,9 @@ public final class ObsWebOverlay {
             final int dockW = Math.max(1, Math.round(qw * scaleX));
             final int dockH = Math.max(1, Math.round(qh * scaleY));
 
+            final boolean expand = !isLoggedIn() && !id.equals(dismissedId);
+            updateCloseButton(activity, expand, id);
+
             final int[] virtual = virtualSizes.get(id);
             int x = dockX;
             int y = dockY;
@@ -100,7 +149,12 @@ public final class ObsWebOverlay {
             int h = dockH;
             float scale = 1f;
 
-            if (virtual != null) {
+            if (expand) {
+                x = 0;
+                y = 0;
+                w = cw;
+                h = ch;
+            } else if (virtual != null) {
                 final float density = activity.getResources().getDisplayMetrics().density;
                 final int vw = Math.round(virtual[0] * density);
                 final int vh = Math.round(virtual[1] * density);
@@ -152,6 +206,11 @@ public final class ObsWebOverlay {
             WebView web = views.get(id);
             if (web != null)
                 web.setVisibility(View.GONE);
+            if (id.equals(expandedId)) {
+                expandedId = null;
+                if (closeButton != null)
+                    closeButton.setVisibility(View.GONE);
+            }
         });
     }
 }

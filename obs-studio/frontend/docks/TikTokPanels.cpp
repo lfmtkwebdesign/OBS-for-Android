@@ -177,6 +177,8 @@ void WebPanelWidget::SyncOverlay()
 			QJniObject::callStaticMethod<void>("com/obsproject/studio/ObsWebOverlay", "hide",
 							  "(Landroid/app/Activity;Ljava/lang/String;)V",
 							  activity.object<jobject>(), jid.object<jstring>());
+			QJniObject::callStaticMethod<void>("com/obsproject/studio/ObsWebOverlay", "clearDismissed",
+							  "(Ljava/lang/String;)V", jid.object<jstring>());
 		}
 		return;
 	}
