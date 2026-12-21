@@ -17,6 +17,7 @@
 
 #include "RestreamChatDock.hpp"
 
+#include <OBSApp.hpp>
 #include <oauth/RestreamOAuth.hpp>
 #include <qt-wrappers.hpp>
 
