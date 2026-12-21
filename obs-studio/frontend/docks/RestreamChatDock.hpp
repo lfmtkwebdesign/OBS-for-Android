@@ -43,6 +43,7 @@ private:
 	void SetStatus(const QString &text, bool error = false);
 	void AppendHtml(const QString &html);
 	void AppendSystem(const QString &text);
+	void HandleText(const QString &text);
 	void HandleAction(const QJsonObject &action);
 	void DisconnectChat();
 	void SendHandshake(const QUrl &url);

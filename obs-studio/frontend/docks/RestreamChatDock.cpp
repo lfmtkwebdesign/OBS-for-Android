@@ -22,8 +22,10 @@
 #include <qt-wrappers.hpp>
 
 #include <QHBoxLayout>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonValue>
 #include <QLabel>
 #include <QPushButton>
 #include <QRandomGenerator>
@@ -35,6 +37,8 @@
 #include <QTime>
 #include <QUrlQuery>
 #include <QVBoxLayout>
+
+#include <obs-module.h>
 
 #include "moc_RestreamChatDock.cpp"
 
@@ -279,6 +283,8 @@ void RestreamChatWidget::CheckHandshake()
 	SetStatus(QTStr("Restream.Chat.Connected"));
 	connectButton->setText(QTStr("Restream.Chat.Disconnect"));
 	connectButton->setEnabled(true);
+	AppendSystem(QTStr("Restream.Chat.Waiting"));
+	blog(LOG_INFO, "restream-chat: websocket connected");
 	ProcessFrames();
 }
 
@@ -345,6 +351,15 @@ void RestreamChatWidget::ProcessFrames()
 			continue;
 		}
 		if (opcode == 0x8) {
+			int code = 0;
+			QString reason;
+			if (payload.size() >= 2) {
+				code = ((quint8)payload.at(0) << 8) | (quint8)payload.at(1);
+				reason = QString::fromUtf8(payload.mid(2));
+			}
+			blog(LOG_INFO, "restream-chat: server closed the websocket (code %d, reason %s)", code,
+			     QT_TO_UTF8(reason));
+			AppendSystem(QTStr("Restream.Chat.ServerClosed").arg(code).arg(reason));
 			DisconnectChat();
 			return;
 		}
@@ -358,7 +373,7 @@ void RestreamChatWidget::ProcessFrames()
 				QString text = QString::fromUtf8(fragment);
 				fragment.clear();
 				if (fragmentOpcode == 0x1) {
-					HandleAction(QJsonDocument::fromJson(text.toUtf8()).object());
+					HandleText(text);
 				}
 				fragmentOpcode = 0;
 			}
@@ -402,10 +417,28 @@ void RestreamChatWidget::SendFrame(quint8 opcode, const QByteArray &payload)
 	socket->write(frame);
 }
 
+void RestreamChatWidget::HandleText(const QString &text)
+{
+	QJsonDocument document = QJsonDocument::fromJson(text.toUtf8());
+	if (document.isArray()) {
+		for (const QJsonValue &value : document.array()) {
+			HandleAction(value.toObject());
+		}
+	} else if (document.isObject()) {
+		HandleAction(document.object());
+	} else {
+		blog(LOG_INFO, "restream-chat: unparsed message: %s", QT_TO_UTF8(text.left(200)));
+	}
+}
+
 void RestreamChatWidget::HandleAction(const QJsonObject &action)
 {
 	QString type = action["action"].toString();
 	QJsonObject payload = action["payload"].toObject();
+
+	if (!type.isEmpty()) {
+		blog(LOG_INFO, "restream-chat: received action '%s'", QT_TO_UTF8(type));
+	}
 
 	if (type == QStringLiteral("event")) {
 		QJsonObject eventPayload = payload["eventPayload"].toObject();
