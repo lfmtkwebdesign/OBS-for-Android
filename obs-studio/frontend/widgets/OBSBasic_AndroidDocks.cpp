@@ -103,6 +103,7 @@ void OBSBasic::InitAndroidResponsiveLayout()
 {
 	setDockOptions(dockOptions() & ~QMainWindow::AnimatedDocks);
 	setTabPosition(Qt::AllDockWidgetAreas, QTabWidget::South);
+	setTabPosition(Qt::LeftDockWidgetArea, QTabWidget::North);
 	setStyleSheet(styleSheet() + QStringLiteral("\nOBSBasic::separator { width: 10px; height: 10px; }"));
 	androidLayoutResizeTimer = new QTimer(this);
 	androidLayoutResizeTimer->setSingleShot(true);
@@ -316,6 +317,7 @@ void OBSBasic::SetAndroidPhoneDockLayout(bool phone)
 	if (androidRegularDockLayout.isEmpty())
 		androidRegularDockLayout = saveState();
 	setTabPosition(Qt::AllDockWidgetAreas, QTabWidget::South);
+	setTabPosition(Qt::LeftDockWidgetArea, QTabWidget::North);
 	const char *phoneStateStr =
 		config_get_string(App()->GetUserConfig(), "BasicWindow", "AndroidPhoneDockState");
 	if (phoneStateStr && *phoneStateStr) {
@@ -351,6 +353,7 @@ void OBSBasic::ApplyDefaultAndroidPhoneDockLayout()
 		shown.fill(true);
 
 	setTabPosition(Qt::AllDockWidgetAreas, QTabWidget::South);
+	setTabPosition(Qt::LeftDockWidgetArea, QTabWidget::North);
 
 	addDockWidget(Qt::LeftDockWidgetArea, androidMainDocks[0]);
 	splitDockWidget(androidMainDocks[0], androidMainDocks[1], Qt::Vertical);
@@ -536,6 +539,7 @@ bool OBSBasic::eventFilter(QObject *watched, QEvent *event)
 	removeDockWidget(dock);
 	if (dropMode == DropMode::Tabify && target) {
 		setTabPosition(Qt::AllDockWidgetAreas, QTabWidget::South);
+		setTabPosition(Qt::LeftDockWidgetArea, QTabWidget::North);
 		tabifyDockWidget(target, dock);
 		dock->show();
 		dock->raise();
@@ -619,8 +623,8 @@ void OBSBasic::ResizeAndroidDocks()
 		ui->scenes->doItemsLayout();
 		ui->sources->doItemsLayout();
 
-		const QSize buttonSize = compact ? QSize(36, 36) : QSize(48, 48);
-		const QSize iconSize = compact ? QSize(16, 16) : QSize(24, 24);
+		const QSize buttonSize(36, 36);
+		const QSize iconSize(16, 16);
 		const QSize transitionBtnSize = compact ? QSize(36, 36) : QSize(40, 40);
 		for (QPushButton *btn : {ui->transitionAdd, ui->transitionRemove, ui->transitionProps}) {
 			if (!btn)

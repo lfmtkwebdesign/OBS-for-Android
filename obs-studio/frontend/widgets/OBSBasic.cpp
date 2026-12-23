@@ -53,7 +53,7 @@
 #ifdef YOUTUBE_ENABLED
 #include <docks/YouTubeAppDock.hpp>
 #endif
-#include <docks/RestreamChatDock.hpp>
+#include <docks/TikTokPanels.hpp>
 #include <dialogs/NameDialog.hpp>
 #include <dialogs/OBSAbout.hpp>
 #include <dialogs/OBSBasicAdvAudio.hpp>
@@ -441,15 +441,40 @@ OBSBasic::OBSBasic(QWidget *parent) : OBSMainWindow(parent), undo_s(ui), ui(new 
 #endif
 	statsDock->resize(700, 200);
 
-	restreamChatDock = new OBSDock();
-	restreamChatDock->setObjectName(QStringLiteral("restreamChatDock"));
+	tiktokChatDock = new OBSDock();
+	tiktokChatDock->setObjectName(QStringLiteral("tiktokChatDock"));
 #ifdef __ANDROID__
-	restreamChatDock->setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable);
+	tiktokChatDock->setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable);
 #endif
-	restreamChatDock->setWindowTitle(QTStr("Restream.Chat.Title"));
-	restreamChatDock->setWidget(new RestreamChatWidget(restreamChatDock));
-	addDockWidget(Qt::BottomDockWidgetArea, restreamChatDock);
-	restreamChatDock->setVisible(false);
+	tiktokChatDock->setWindowTitle(QTStr("TikTokChat.Title"));
+	tiktokChatDock->setWidget(new WebPanelWidget("tiktok-chat", "ChatUrl", DefaultTikTokChatUrl(), 0, 0, false,
+						    tiktokChatDock));
+	addDockWidget(Qt::BottomDockWidgetArea, tiktokChatDock);
+
+	liveCenterDock = new OBSDock();
+	liveCenterDock->setObjectName(QStringLiteral("tiktokLiveCenterDock"));
+#ifdef __ANDROID__
+	liveCenterDock->setFeatures(QDockWidget::DockWidgetClosable | QDockWidget::DockWidgetMovable);
+#endif
+	liveCenterDock->setWindowTitle(QTStr("LiveCenter.Title"));
+	auto *liveCenterContainer = new QWidget(liveCenterDock);
+	auto *liveCenterLayout = new QVBoxLayout(liveCenterContainer);
+	liveCenterLayout->setContentsMargins(0, 0, 0, 0);
+	liveCenterLayout->setSpacing(0);
+
+	auto *liveCenterPanel = new WebPanelWidget("tiktok-livecenter", "LiveCenterUrl",
+						   DefaultTikTokLiveCenterUrl(), 600, 1069, true,
+						   liveCenterContainer);
+	liveCenterLayout->addWidget(new LiveMetricsWidget(liveCenterPanel, liveCenterContainer));
+	liveCenterLayout->addWidget(liveCenterPanel, 1);
+
+	liveCenterDock->setWidget(liveCenterContainer);
+	addDockWidget(Qt::BottomDockWidgetArea, liveCenterDock);
+	tabifyDockWidget(tiktokChatDock, liveCenterDock);
+
+	tiktokChatDock->raise();
+	tiktokChatDock->setVisible(false);
+	liveCenterDock->setVisible(false);
 
 	copyActionsDynamicProperties();
 
@@ -610,7 +635,8 @@ OBSBasic::OBSBasic(QWidget *parent) : OBSMainWindow(parent), undo_s(ui), ui(new 
 	SETUP_DOCK(ui->mixerDock);
 	SETUP_DOCK(ui->transitionsDock);
 	SETUP_DOCK(controlsDock);
-	SETUP_DOCK(restreamChatDock);
+	SETUP_DOCK(tiktokChatDock);
+	SETUP_DOCK(liveCenterDock);
 #ifdef __ANDROID__
 	/* Keep statsDock hidden on Android so opening Stats from the Docks menu
 	 * never auto-embeds it into the narrow main-window dock strip. Instead,

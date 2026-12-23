@@ -314,7 +314,8 @@ def main():
                 if args.native_dir:
                     # Qt/runtime binaries and optional prebuilt libndi.so come from SDKs.
                     # Project binaries must match a fresh compiler output, never a packaging cache.
-                    external = short.startswith(('libQt', 'libplugins_')) or short in ('libc++_shared.so', 'libndi.so')
+                    external = short.startswith(('libQt', 'libplugins_')) or short in ('libc++_shared.so', 'libndi.so',
+                                                                                         'libssl_3.so', 'libcrypto_3.so')
                     if not external:
                         candidates = [p for p in args.native_dir.rglob(short) if p.is_file()
                                       and not any(part in ('android-build', 'android-package-source', 'rundir')

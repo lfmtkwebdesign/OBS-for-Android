@@ -218,6 +218,16 @@ def package_apk(args: argparse.Namespace) -> Path:
     qpa_dst_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(qpa_src, qpa_dst_dir / qpa_name)
 
+    # Qt's OpenSSL TLS backend loads these at runtime for QNetworkAccessManager
+    # and QSslSocket. APK native library names cannot contain dots.
+    for shim_name in ("libssl_3.so", "libcrypto_3.so"):
+        src = frontend_dir / shim_name
+        if src.is_file():
+            shutil.copy2(src, qpa_dst_dir / shim_name)
+            print(f"Bundled {shim_name} from {src}", flush=True)
+        else:
+            print(f"WARNING: {shim_name} not found in {frontend_dir}, Qt TLS will fail on Android", flush=True)
+
     gradle_cmd = [str(args.gradle.resolve()), "--no-daemon"]
     if args.gradle_parallel:
         gradle_cmd.append("--parallel")
