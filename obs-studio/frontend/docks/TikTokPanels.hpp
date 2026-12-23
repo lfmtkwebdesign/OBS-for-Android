@@ -81,6 +81,7 @@ public:
 
 private slots:
 	void Refresh();
+	void FetchStreamKey();
 
 private:
 	struct Metric {
@@ -92,8 +93,13 @@ private:
 	void BuildTiles();
 	void SetValue(Metric &metric, const QString &text);
 	void Parse(const QString &text);
+	void ParseStreamCredentials(const QString &text);
+	void ApplyStreamCredentials(const QString &server, const QString &key);
 
 	WebPanelWidget *panel = nullptr;
 	QTimer timer;
 	QList<Metric> metrics;
+	QLabel *keyStatus = nullptr;
+	bool pendingKey = false;
+	int pendingAttempts = 0;
 };

@@ -18,7 +18,10 @@
 #include "TikTokPanels.hpp"
 
 #include <OBSApp.hpp>
+#include <obs.hpp>
+#include <obs-module.h>
 #include <qt-wrappers.hpp>
+#include <widgets/OBSBasic.hpp>
 
 #include <QDesktopServices>
 #include <QGridLayout>
@@ -33,11 +36,15 @@
 #include <QVBoxLayout>
 
 #ifdef __ANDROID__
-#include <QApplication>
-#include <QJniObject>
-
 #include <utility/AndroidJniContext.hpp>
 #endif
+
+#include <QClipboard>
+#include <QDateTime>
+#include <QGuiApplication>
+#include <QJsonArray>
+
+#include <utility/TikTokIngest.hpp>
 
 #include <util/config-file.h>
 
@@ -345,6 +352,15 @@ void LiveMetricsWidget::BuildTiles()
 		grid->addWidget(tile, index / 3, index % 3);
 		index++;
 	}
+
+	auto *keyButton = new QPushButton(QTStr("LiveMetrics.FetchKey"), this);
+	connect(keyButton, &QPushButton::clicked, this, &LiveMetricsWidget::FetchStreamKey);
+	grid->addWidget(keyButton, index / 3, index % 3);
+
+	keyStatus = new QLabel(QString(), this);
+	keyStatus->setWordWrap(true);
+	keyStatus->setStyleSheet(QStringLiteral("color: #888;"));
+	grid->addWidget(keyStatus, index / 3 + 1, 0, 1, 3);
 }
 
 void LiveMetricsWidget::SetValue(Metric &metric, const QString &text)
@@ -405,4 +421,130 @@ void LiveMetricsWidget::Refresh()
 
 	panel->RequestPageText();
 	Parse(panel->PageText());
+
+	if (pendingKey) {
+		ParseStreamCredentials(panel->PageText());
+	}
+}
+
+void LiveMetricsWidget::FetchStreamKey()
+{
+	if (!panel) {
+		return;
+	}
+
+	pendingKey = true;
+	pendingAttempts = 0;
+	keyStatus->setText(QTStr("LiveMetrics.SearchingKey"));
+	panel->RequestPageText();
+}
+
+void LiveMetricsWidget::ParseStreamCredentials(const QString &text)
+{
+	static const QRegularExpression serverRe(QStringLiteral("(rtmps?://[^\\s\"'<>]+)"));
+	static const QRegularExpression tokenRe(QStringLiteral("([A-Za-z0-9_\\-]{12,})"));
+
+	if (text.isEmpty()) {
+		return;
+	}
+
+	const auto serverMatch = serverRe.match(text);
+	if (!serverMatch.hasMatch()) {
+		if (++pendingAttempts >= 3) {
+			pendingKey = false;
+			keyStatus->setText(QTStr("LiveMetrics.KeyNotFound"));
+		}
+		return;
+	}
+
+	const QString server = serverMatch.captured(1);
+	QString key;
+
+	const QStringList lines = text.split(QLatin1Char('\n'));
+	for (int i = 0; i < lines.size() && key.isEmpty(); i++) {
+		const QString lower = lines[i].toLower();
+		if (!lower.contains(QStringLiteral("chave")) && !lower.contains(QStringLiteral("key")) &&
+		    !lower.contains(QStringLiteral("transmiss"))) {
+			continue;
+		}
+
+		for (int offset : {0, 1, -1}) {
+			const int line = i + offset;
+			if (line < 0 || line >= lines.size()) {
+				continue;
+			}
+			const auto tokenMatch = tokenRe.match(lines[line]);
+			if (!tokenMatch.hasMatch()) {
+				continue;
+			}
+			const QString token = tokenMatch.captured(1);
+			if (server.contains(token)) {
+				continue;
+			}
+			const QString tokenLower = token.toLower();
+			if (tokenLower == QStringLiteral("transmissao") || tokenLower == QStringLiteral("transmission") ||
+			    tokenLower == QStringLiteral("streaming") || tokenLower == QStringLiteral("tiktok") ||
+			    tokenLower == QStringLiteral("copiar") || tokenLower == QStringLiteral("configuracoes")) {
+				continue;
+			}
+			key = token;
+			break;
+		}
+	}
+
+	if (key.isEmpty()) {
+		if (++pendingAttempts >= 3) {
+			pendingKey = false;
+			keyStatus->setText(QTStr("LiveMetrics.KeyNotFound"));
+		}
+		return;
+	}
+
+	pendingKey = false;
+
+	QString pushServer = server;
+	QString pushKey = key;
+
+	auto classify = [](const QString &url) {
+		return QJsonDocument::fromJson(TikTokIngest::ClassifyPushUrl(
+						       url, 0, QDateTime::currentMSecsSinceEpoch(),
+						       QString())
+						       .toUtf8())
+			.object();
+	};
+
+	QJsonObject info = classify(server);
+	if (info.value(QStringLiteral("key")).toString().size() < 12) {
+		const QString fullUrl = server.endsWith(QLatin1Char('/'))
+						? server + key
+						: server + QLatin1Char('/') + key;
+		info = classify(fullUrl);
+	}
+
+	if (!info.isEmpty()) {
+		pushServer = info.value(QStringLiteral("url")).toString();
+		pushKey = info.value(QStringLiteral("key")).toString();
+	}
+
+	ApplyStreamCredentials(pushServer, pushKey);
+}
+
+void LiveMetricsWidget::ApplyStreamCredentials(const QString &server, const QString &key)
+{
+	OBSDataAutoRelease settings = obs_data_create();
+	obs_data_set_string(settings, "server", server.toUtf8().constData());
+	obs_data_set_string(settings, "key", key.toUtf8().constData());
+
+	OBSBasic *main = OBSBasic::Get();
+	OBSServiceAutoRelease service =
+		obs_service_create("rtmp_custom", "default_service", settings, nullptr);
+
+	if (service && main) {
+		main->SetService(service);
+		main->SaveService();
+	}
+
+	QGuiApplication::clipboard()->setText(key);
+	keyStatus->setText(QTStr("LiveMetrics.KeyFound").arg(server));
+	blog(LOG_INFO, "tiktok: stream credentials found, server=%s", QT_TO_UTF8(server));
 }

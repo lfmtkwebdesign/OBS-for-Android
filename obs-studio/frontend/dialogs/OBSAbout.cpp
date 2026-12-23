@@ -109,7 +109,8 @@ OBSAbout::OBSAbout(QWidget *parent) : QDialog(parent), ui(new Ui::OBSAbout)
 
 	ui->name->setText(QStringLiteral("OBS for Android"));
 	ui->version->setText(QStringLiteral("v%1 · OBS Studio %2 (%3)").arg(appVersion, obsVer, abi));
-	ui->info->setText(QTStr("About.Android.Info"));
+	ui->info->setText(QTStr("About.Android.Info") + QStringLiteral(" ") +
+			  QTStr("About.Android.TikTokStudioLiteCredit"));
 	ui->contribute->setText(QTStr("About.Android.ProjectLinks"));
 
 	ui->donate->setWordWrap(true);

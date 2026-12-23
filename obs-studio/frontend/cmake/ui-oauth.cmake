@@ -9,6 +9,8 @@ target_sources(
     oauth/OAuth.hpp
     docks/TikTokPanels.cpp
     docks/TikTokPanels.hpp
+    utility/TikTokIngest.cpp
+    utility/TikTokIngest.hpp
 )
 
 if(OS_ANDROID)

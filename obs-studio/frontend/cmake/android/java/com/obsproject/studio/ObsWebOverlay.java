@@ -23,6 +23,12 @@ public final class ObsWebOverlay {
     private static final Map<String, String> loadedUrls = new HashMap<>();
     private static final Map<String, int[]> virtualSizes = new HashMap<>();
     private static final Map<String, String> latestText = new HashMap<>();
+    private static final String[] TIKTOK_HOSTS = {
+        "https://www.tiktok.com", "https://livecenter.tiktok.com"
+    };
+    private static final String[] AUTH_COOKIES = {
+        "sessionid", "sessionid_ss", "sid_tt", "uid_tt", "tt_chain_token"
+    };
     private static String dismissedId;
     private static String expandedId;
     private static Button closeButton;
@@ -50,7 +56,12 @@ public final class ObsWebOverlay {
                 cookies.setAcceptThirdPartyCookies(web, true);
 
                 web.setBackgroundColor(0xFF14141E);
-                web.setWebViewClient(new WebViewClient());
+                web.setWebViewClient(new WebViewClient() {
+                    @Override
+                    public void onPageFinished(WebView view, String pageUrl) {
+                        syncCookies();
+                    }
+                });
                 activity.addContentView(web, new FrameLayout.LayoutParams(1, 1));
                 views.put(id, web);
             }
@@ -84,14 +95,51 @@ public final class ObsWebOverlay {
             dismissedId = null;
     }
 
-    public static boolean isLoggedIn() {
+    private static Map<String, String> readAuthCookies() {
         CookieManager cookies = CookieManager.getInstance();
-        for (String site : new String[] {"https://www.tiktok.com", "https://livecenter.tiktok.com"}) {
+        Map<String, String> found = new HashMap<>();
+        for (String site : TIKTOK_HOSTS) {
             String cookie = cookies.getCookie(site);
-            if (cookie != null && cookie.contains("sessionid="))
-                return true;
+            if (cookie == null)
+                continue;
+            for (String pair : cookie.split(";")) {
+                int eq = pair.indexOf('=');
+                if (eq <= 0)
+                    continue;
+                String name = pair.substring(0, eq).trim();
+                for (String auth : AUTH_COOKIES) {
+                    if (auth.equals(name))
+                        found.putIfAbsent(name, pair.substring(eq + 1).trim());
+                }
+            }
         }
-        return false;
+        return found;
+    }
+
+    public static void syncCookies() {
+        try {
+            CookieManager cookies = CookieManager.getInstance();
+            cookies.setAcceptCookie(true);
+
+            Map<String, String> found = readAuthCookies();
+            if (!found.containsKey("sessionid") && found.containsKey("sessionid_ss"))
+                found.put("sessionid", found.get("sessionid_ss"));
+
+            for (Map.Entry<String, String> entry : found.entrySet()) {
+                if (entry.getValue().isEmpty())
+                    continue;
+                String value = entry.getKey() + "=" + entry.getValue() + "; path=/; domain=.tiktok.com";
+                for (String site : TIKTOK_HOSTS)
+                    cookies.setCookie(site, value);
+            }
+            cookies.flush();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static boolean isLoggedIn() {
+        Map<String, String> found = readAuthCookies();
+        return found.containsKey("sessionid") || found.containsKey("sessionid_ss");
     }
 
     private static void updateCloseButton(Activity activity, boolean expand, String id) {
